@@ -26,6 +26,8 @@ OUTFITS = [
          glove=SKIN, shoe=(60, 36, 22), shirt=(246, 244, 236), accent=(230, 190, 70)),
     dict(key='grinch', name='Snoop grinch jumpsuit', cloth=('fuzz', dict(color=(88, 168, 58))), hat='santa', glasses=False, sparkle=False,
          glove=None, shoe=None, shirt=None, accent=(30, 26, 26)),
+    dict(key='gold', name='Snoop gold sequins', cloth=('sequin', dict(color=(236, 178, 38))), hat='fedora', glasses=True, sparkle=True,
+         glove=(246, 246, 240), shoe=(24, 24, 30), shirt=(30, 28, 34), accent=(255, 240, 170)),
 ]
 
 
@@ -58,6 +60,14 @@ def hat_sprite(kind, cloth, seed):
         out.append((build([trim], ('flock', dict(color=(248, 248, 250), snow=.0)), seed=seed + 1, step=9, jit=.5), (0, 2), .02))
         pom = circle_poly(0, 0, 10.5, 16)
         out.append((build([pom], ('flock', dict(color=(250, 250, 252), snow=.0)), seed=seed + 2, step=8, jit=.5), (-10, -61), .03))
+    elif kind == 'fedora':
+        pts = [(-28, -44), (-10, -50), (10, -50), (28, -44), (30, -6), (54, -2), (52, 6), (-52, 6), (-54, -2), (-30, -6)]
+
+        def dec(p):
+            p.poly([(-30, -20), (30, -20), (30, -9), (-30, -9)], (26, 24, 28))
+            p.poly([(-30, -16), (30, -16), (30, -13), (-30, -13)], (255, 240, 170))
+            p.line([(-8, -48), (0, -40), (8, -48)], (140, 96, 20), 2)
+        out.append((build([pts], cloth, decor=dec, seed=seed, step=10, jit=.4), (0, 4), 0))
     elif kind == 'crown':
         pts = [(-34, 6), (34, 6), (37, -22), (22, -8), (12, -32), (0, -10), (-12, -32), (-22, -8), (-37, -22)]
 

@@ -14,7 +14,7 @@ from scene_set import add, brad, pin
 from render import Group, ease, ease_out, lerp, seg, ease_in
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OFF = 8.46
+OFF = 9.30
 EV = []                       # prologue sound events (absolute film time)
 
 GROUND = 586.0                # runway walking line
@@ -26,7 +26,7 @@ MACHINES = [('WD-18', 'wd18.jpg', 196, False, False, .10),
             ('Phoenix', 'phoenix.png', 226, False, False, 3.25)]
 WALK, PAUSE = .95, .50
 STAGGER = .85
-ORDER = [('m', 0), ('s', 0), ('m', 1), ('s', 1), ('m', 2), ('s', 2), ('m', 3), ('s', 3)]
+ORDER = [('m', 0), ('s', 0), ('m', 1), ('s', 1), ('m', 2), ('s', 2), ('m', 3), ('s', 3), ('s', 4)]
 T0 = [.10 + STAGGER * i for i in range(len(ORDER))]
 FLASH_OFFS = (.06, .21, .36)
 
@@ -304,7 +304,7 @@ def prologue_events():
                 EV.append((t, 'heel', .55, max(-1, min(1, x))))
                 t += 1 / 6.0
         EV.append((t0 + WALK + .05, 'whoosh', .5, 0))
-        if kind == 's' and idx < 2:     # glitter pips when a sequin suit catches the flashes
+        if kind == 's' and idx in (0, 1, 4):     # glitter pips when a sequin suit catches the flashes
             for j in range(6):
                 EV.append((t0 + WALK + .04 + .075 * j, 'pip', .32, 3 + 2 * j + idx))
     for (tf, pi, mi) in FLASHES:
