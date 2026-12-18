@@ -3,13 +3,13 @@ svg_export.py - vector version of the film: one self-animating SVG (SMIL), no ra
 Every paper piece is an SVG path (scissor facets / torn deckle) + vector decoration; the same timeline
 drives per-piece transform/visibility/variant/shadow keyframes, held on twos (12 poses/s).
 """
-import sys, os, math
+import sys, os, math, io, base64
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scene_main as SM
 import render as RN
 
-NPOSE = int(SM.DUR * 12)
+NPOSE = int(SM.TOTAL * 12)
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'christmas-collage.svg'
 
 
@@ -214,7 +214,7 @@ def main():
             M[0, 2] += jx
             M[1, 2] += jy
             d['M'].append(M)
-    dur = SM.DUR
+    dur = SM.TOTAL
     defs = Defs()
     sprite_ids = {}
     body_defs = []
@@ -225,10 +225,25 @@ def main():
         v = sp.vec
         sid = defs.uid('s')
         outer = path_d(v['outer'], v['holes'])
-        fillp = defs.fill_for(v)
         pid = sid + 'o'
         body = '<path id="%s" d="%s"/>' % (pid, outer)
         g = ''
+        if v['stock'][0] == 'image':
+            kw = v['stock'][1]
+            buf = io.BytesIO()
+            kw['img'].convert('RGB').save(buf, 'JPEG', quality=86)
+            uri = 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()
+            cid = sid + 'c'
+            w_, h_ = kw['img'].size
+            g += '<clipPath id="%s"><use href="#%s"/></clipPath>' % (cid, pid)
+            g += '<g clip-path="url(#%s)"><image href="%s" x="%s" y="%s" width="%s" height="%s" preserveAspectRatio="none"/></g>' % (
+                cid, uri, f(kw['tlx']), f(kw['tly']), f(w_ * kw['s']), f(h_ * kw['s']))
+            g += '<use href="#%s" fill="none" stroke="#000" stroke-opacity=".16" stroke-width=".7"/>' % pid
+            defs.parts.append(body)
+            defs.parts.append('<g id="%s">%s</g>' % (sid, g))
+            sprite_ids[id(sp)] = (sid, pid, v['alpha'])
+            return sprite_ids[id(sp)]
+        fillp = defs.fill_for(v)
         if v['style'] == 'torn' and v['inner'] is not None:
             inner = path_d(v['inner'], v['holes'])
             cid = sid + 'c'

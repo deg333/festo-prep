@@ -7,7 +7,7 @@ import scene_main as SM
 import render as RN
 
 FPS = 24
-NPOSE = int(SM.DUR * 12)
+NPOSE = int(SM.TOTAL * 12)
 FRAMES = None
 W_ = None
 

@@ -10,6 +10,9 @@ from scene_set import add, brad, pin, tape_sprite, NODES, RED, LIME, GREEN, GOLD
 from render import Node, Group, ease, ease_out, ease_in, lerp, seg, Camera, T, R, S
 
 DUR = 10.0
+import scene_runway as SR
+OFF = SR.OFF
+TOTAL = DUR + OFF
 CX = 640.0
 ROW_Y = [214.0, 288.0, 362.0, 436.0]
 RP = 24.5            # gear pitch radius
@@ -319,6 +322,9 @@ def build_world():
     SC.build_flock_tree()
     W_.rd = [SC.build_reindeer(108, 582, 300, flip=-1), SC.build_reindeer(236, 584, 400, flip=-1)]
     W_.fg = SC.build_foreground()
+    W_.runway = SR.build_runway()
+    W_.machines = SR.build_machines()
+    W_.people, W_.wash = SR.build_paparazzi()
     W_.dove = build_dove()
     # ---- plates
     W_.plate_spr = plate_sprites()
@@ -525,7 +531,7 @@ def feather_pose(W_, t_sw, node):
     return W_.feather_pose_cache[key]
 
 
-def animate(W_, t):
+def animate_core(W_, t):
     t = float(t)
     dove_state(W_, t)
     d = W_.dove
@@ -710,6 +716,22 @@ def animate(W_, t):
     return CAM.at(t), flat_amt(t)
 
 
+PRO_CAM = Camera([(0.0, 640, 400, 1.12), (3.0, 640, 394, 1.17), (5.2, 640, 390, 1.2), (OFF, 640, 390, 1.2)])
+
+
+def animate(W_, t):
+    """absolute film time: opening runway show (0..OFF) then the original 10 s film"""
+    t = float(t)
+    te = t - OFF
+    cam, flat = animate_core(W_, te)
+    SR.animate_prologue(W_, t)
+    if t < OFF:
+        u = ease(seg(t, OFF - 1.3, OFF))
+        pc = PRO_CAM.at(t)
+        cam = tuple(lerp(a, b, u) for a, b in zip(pc, CAM.at(0.0)))
+    return cam, flat
+
+
 # ---------------------------------------------------------------- sound events
 def build_events(W_):
     # dove flaps (paper flutter), feather swaps (pops), plate landings (tick), gears (ticks), racks (slides),
@@ -760,3 +782,12 @@ def build_events(W_):
         for r in range(4):
             EV.append((tt + (3 - r) * .035, 'bell', right[r], .55))
     EV.sort(key=lambda e: e[0])
+
+
+def build_all_events():
+    EV.clear()
+    build_events(None)
+    old = [(t + OFF, k, a, b) for (t, k, a, b) in EV]
+    EV[:] = old + SR.prologue_events()
+    EV.sort(key=lambda e: e[0])
+    return EV

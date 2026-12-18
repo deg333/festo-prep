@@ -4,7 +4,8 @@ import numpy as np
 sys.path.insert(0, '/home/user/festo-prep/xmas-collage')
 
 SR = 44100
-DUR = 10.0
+import scene_main as _SM
+DUR = _SM.TOTAL
 N = int(SR * DUR)
 rng = np.random.default_rng(7)
 
@@ -164,13 +165,13 @@ def reverb(sig, wet=.28, rt=1.15):
 
 def main(out_path):
     import scene_main as SM
-    SM.build_events(None)
+    SM.build_all_events()
     ev = SM.EV
     music = np.zeros((N, 2))
     foley = np.zeros((N, 2))
     # --- tune (original, C major pentatonic lullaby). eighth-note unit = half a rack stroke.
     U = SM.PERIOD / 2
-    G0 = SM.T0 + SM.PERIOD * .25 - 16 * U
+    G0 = SM.T0 + SM.PERIOD * .25 - 16 * U + SM.OFF
     melody = [(0, 76, 2), (2, 79, 1), (3, 84, 3), (6, 83, 1), (7, 79, 1),
               (8, 81, 2), (10, 84, 1), (11, 88, 3), (14, 86, 1), (15, 84, 1),
               (16, 79, 2), (18, 76, 1), (19, 79, 1), (20, 81, 1), (21, 79, 1),
@@ -179,11 +180,11 @@ def main(out_path):
         t = G0 + u * U + (0.045 * [84, 88, 91, 96].index(m) if (u == 22 and m in (88, 91, 96)) else 0)
         put(music, mbox(mtof(m), dur=1.9 if u < 22 else 2.4, vel=.9), t, pan=-.1 + (.002 * m) % .2, gain=.8)
     chords = {0: [48, 55, 60, 64], 1: [53, 57, 60, 65], 2: [55, 59, 62, 67]}
-    for i in range(0, 22):
-        bar = min(i // 8, 2)
+    for i in range(-15, 22):
+        bar = min(max(i, 0) // 8, 2)
         notes = chords[bar]
         m = notes[[0, 2, 1, 3, 2, 3, 1, 2][i % 8]]
-        put(music, mbox(mtof(m + 12), dur=1.3, vel=.55), G0 + i * U, pan=.15, gain=.55)
+        put(music, mbox(mtof(m + 12), dur=1.3, vel=.55 if i >= 0 else .42), G0 + i * U, pan=.15, gain=.55)
     put(music, mbox(mtof(48), 2.4, .8), G0 + 22 * U, gain=.6)
     music = reverb(music, wet=.30)
     # --- foley + bells
@@ -210,6 +211,15 @@ def main(out_path):
             put(foley, rip(a), t, pan=-.6 if int(b) % 2 == 0 else .6)
         elif kind == 'press':
             put(foley, press(a), t, pan=-.6 if int(b) % 2 == 0 else .6)
+        elif kind == 'heel':
+            put(foley, tick(a * 1.1), t, pan=b)
+            put(foley, clack(a * .25), t + .004, pan=b)
+        elif kind == 'shutter':
+            put(foley, click(a * 2.2), t, pan=b)
+            put(foley, click(a * 1.6), t + .05, pan=b)
+            put(foley, pip(a * .6, 3), t + .07, pan=b)
+        elif kind == 'thump':
+            put(foley, pat(a * 1.2), t, pan=0)
         elif kind == 'bell':
             put(foley, bell(a, 1.0), t, pan=b)
     mix = music * .75 + foley * .85

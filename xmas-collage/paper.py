@@ -205,7 +205,15 @@ def st_flock(w, h, r, ss, color=(60, 130, 80), snow=.07, **_):
     return img * (1 - m * .85) + np.array([.96, .97, .98], np.float32) * m * .85
 
 
-STOCKS = dict(sugar=st_sugar, kraft=st_kraft, newsprint=st_newsprint, graph=st_graph, marbled=st_marbled,
+def st_image(w, h, r, ss, img=None, tlx=0.0, tly=0.0, s=1.0, _min=(0, 0), **_):
+    """a photo print: image placed with top-left at local (tlx, tly), s world px per image px"""
+    a = 1.0 / (ss * s)
+    coeffs = (a, 0, (_min[0] - tlx) / s, 0, a, (_min[1] - tly) / s)
+    out = img.transform((w, h), Image.AFFINE, coeffs, Image.BICUBIC, fillcolor=(250, 250, 248))
+    return np.asarray(out, np.float32) / 255.0
+
+
+STOCKS = dict(image=st_image, sugar=st_sugar, kraft=st_kraft, newsprint=st_newsprint, graph=st_graph, marbled=st_marbled,
               tissue=st_tissue, halftone=st_halftone, origami=st_origami, foil=st_foil, flock=st_flock)
 
 
@@ -484,7 +492,7 @@ def build(polys, stock=('sugar', {}), style='scissor', holes=(), seed=0, ss=SS, 
     aa = 3 if area < 500_000 else (2 if area < 2_500_000 else 1)
     m_out = _poly_mask(outer, hl, W, H, minx, miny, ss, aa)
     kind, kw = stock
-    tex = STOCKS[kind](W, H, r, ss, **kw)
+    tex = STOCKS[kind](W, H, r, ss, _min=(minx, miny), **kw)
     ops = []
     if decor is not None:
         timg = Image.fromarray((np.clip(tex, 0, 1) * 255).astype(np.uint8), 'RGB')
