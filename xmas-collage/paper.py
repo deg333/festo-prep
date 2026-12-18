@@ -415,29 +415,35 @@ class Painter:
     def __init__(self, img, minx, miny, ss):
         self.d = ImageDraw.Draw(img)
         self.minx, self.miny, self.ss = minx, miny, ss
+        self.ops = []
 
     def p(self, x, y):
         return ((x - self.minx) * self.ss, (y - self.miny) * self.ss)
 
     def line(self, pts, fill, w=1.0):
+        self.ops.append(('line', [tuple(map(float, q)) for q in pts], tuple(fill), w))
         self.d.line([self.p(*q) for q in pts], fill=tuple(fill), width=max(1, round(w * self.ss)), joint='curve')
 
     def poly(self, pts, fill):
+        self.ops.append(('poly', [tuple(map(float, q)) for q in pts], tuple(fill)))
         self.d.polygon([self.p(*q) for q in pts], fill=tuple(fill))
 
     def circle(self, cx, cy, rr, fill=None, outline=None, w=1.0):
+        self.ops.append(('ellipse', cx, cy, rr, rr, fill, outline, w))
         x0, y0 = self.p(cx - rr, cy - rr)
         x1, y1 = self.p(cx + rr, cy + rr)
         self.d.ellipse([x0, y0, x1, y1], fill=tuple(fill) if fill else None,
                        outline=tuple(outline) if outline else None, width=max(1, round(w * self.ss)))
 
     def ellipse(self, cx, cy, rx, ry, fill=None, outline=None, w=1.0):
+        self.ops.append(('ellipse', cx, cy, rx, ry, fill, outline, w))
         x0, y0 = self.p(cx - rx, cy - ry)
         x1, y1 = self.p(cx + rx, cy + ry)
         self.d.ellipse([x0, y0, x1, y1], fill=tuple(fill) if fill else None,
                        outline=tuple(outline) if outline else None, width=max(1, round(w * self.ss)))
 
     def arc(self, cx, cy, rx, ry, a0, a1, fill, w=1.0):
+        self.ops.append(('arc', cx, cy, rx, ry, a0, a1, tuple(fill), w))
         x0, y0 = self.p(cx - rx, cy - ry)
         x1, y1 = self.p(cx + rx, cy + ry)
         self.d.arc([x0, y0, x1, y1], a0, a1, fill=tuple(fill), width=max(1, round(w * self.ss)))
@@ -479,9 +485,12 @@ def build(polys, stock=('sugar', {}), style='scissor', holes=(), seed=0, ss=SS, 
     m_out = _poly_mask(outer, hl, W, H, minx, miny, ss, aa)
     kind, kw = stock
     tex = STOCKS[kind](W, H, r, ss, **kw)
+    ops = []
     if decor is not None:
         timg = Image.fromarray((np.clip(tex, 0, 1) * 255).astype(np.uint8), 'RGB')
-        decor(Painter(timg, minx, miny, ss))
+        _pt = Painter(timg, minx, miny, ss)
+        decor(_pt)
+        ops = _pt.ops
         tex = np.asarray(timg, np.float32) / 255.0
     # curl: gentle light ramp + a soft highlight band, like a sheet that is lifting
     if curl:
@@ -508,7 +517,12 @@ def build(polys, stock=('sugar', {}), style='scissor', holes=(), seed=0, ss=SS, 
     rgb = (np.clip(tex, 0, 1) * 255).astype(np.uint8)
     a8 = (np.clip(m * alpha, 0, 1) * 255).astype(np.uint8)
     img = Image.fromarray(np.dstack([rgb, a8]), 'RGBA')
-    return Sprite(img, -minx * ss, -miny * ss, ss)
+    sp = Sprite(img, -minx * ss, -miny * ss, ss)
+    wgt = m[..., None] + 1e-6
+    mean = (tex * wgt).sum((0, 1)) / wgt.sum()
+    sp.vec = dict(outer=outer, holes=hl, inner=inner, style=style, stock=stock, rgb=tuple(int(c * 255) for c in np.clip(mean, 0, 1)),
+                  alpha=alpha, ops=ops)
+    return sp
 
 
 def snowflake_poly(r, arms=6):   # (overrides the earlier draft)
