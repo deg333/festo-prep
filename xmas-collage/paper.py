@@ -213,7 +213,58 @@ def st_image(w, h, r, ss, img=None, tlx=0.0, tly=0.0, s=1.0, _min=(0, 0), **_):
     return np.asarray(out, np.float32) / 255.0
 
 
-STOCKS = dict(image=st_image, sugar=st_sugar, kraft=st_kraft, newsprint=st_newsprint, graph=st_graph, marbled=st_marbled,
+def st_sequin(w, h, r, ss, color=(40, 160, 80), disc=2.4, **_):
+    """overlapping paillette discs, each catching the light differently"""
+    base = np.array(color, np.float32)
+    img = Image.new('RGB', (w, h), tuple(int(c * .22) for c in color))
+    d = ImageDraw.Draw(img)
+    sp = disc * 1.5 * ss
+    rad = disc * ss
+    ny, nx = int(h / (sp * .78)) + 3, int(w / (sp * 1.05)) + 3
+    for j in range(-1, ny):
+        for i in range(-1, nx):
+            cx = i * sp * 1.05 + (sp * .52 if j % 2 else 0) + r.random() * .5 * ss
+            cy = j * sp * .78 + r.random() * .5 * ss
+            b = .45 + .95 * r.random() ** 1.6
+            c = np.clip(base * b + (b > 1.05) * 70 * (b - 1.05) * 3, 0, 255)
+            d.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=tuple(int(v) for v in c),
+                      outline=tuple(int(v * .45) for v in c), width=max(1, int(ss * .5)))
+            if r.random() < .55:
+                hx, hy, hr = cx - rad * .32, cy - rad * .36, rad * (.22 + .22 * r.random())
+                hc = np.clip(c * .5 + 140 + 60 * r.random(), 0, 255)
+                d.ellipse([hx - hr, hy - hr, hx + hr, hy + hr], fill=tuple(int(v) for v in hc))
+    return np.asarray(img, np.float32) / 255.0
+
+
+def st_velvet(w, h, r, ss, color=(150, 18, 34), **_):
+    """crushed velvet: soft vertical folds, deep valleys, pinkish sheen on the crests, fine pile"""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32) / ss
+    ph = r.random(3) * 6.28
+    warp = 5.0 * np.sin(yy * .045 + ph[0])
+    f = .5 + .5 * np.sin((xx + warp) * .21 + ph[1])
+    f = .65 * f + .35 * (.5 + .5 * np.sin((xx - warp * .7) * .53 + ph[2]))
+    n = fbm(h, w, r, (14 * ss, 4 * ss, 1.4 * ss), (1, .7, .9))
+    f = np.clip(f + .22 * (n - .5), 0, 1)
+    lum = .34 + .80 * f
+    img = _col(color) * lum[..., None]
+    sheen = (f ** 4.5)[..., None] * np.array([.36, .12, .15], np.float32)
+    pile = (.93 + .14 * r.random((h, w)))[..., None]
+    return np.clip((img + sheen) * pile, 0, 1)
+
+
+def st_fuzz(w, h, r, ss, color=(92, 170, 60), **_):
+    """long-pile fun fur: tousled streaks with pale tips"""
+    n = _noise(h, w, 1.1 * ss, 1.3 * ss, r)
+    s1 = _noise(h, w, 2.2 * ss, 6.0 * ss, r)
+    lum = .52 + .62 * n + .40 * (s1 - .5)
+    img = _col(color) * lum[..., None]
+    tip = np.clip((n - .70) * 5, 0, 1)[..., None]
+    img = img * (1 - tip * .6) + np.array([.80, .93, .58], np.float32) * tip * .6
+    dark = np.clip((.24 - n) * 5, 0, 1)[..., None]
+    return np.clip(img * (1 - dark * .45), 0, 1)
+
+
+STOCKS = dict(sequin=st_sequin, velvet=st_velvet, fuzz=st_fuzz, image=st_image, sugar=st_sugar, kraft=st_kraft, newsprint=st_newsprint, graph=st_graph, marbled=st_marbled,
               tissue=st_tissue, halftone=st_halftone, origami=st_origami, foil=st_foil, flock=st_flock)
 
 

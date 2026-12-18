@@ -124,6 +124,28 @@ class Defs:
                               '<g fill="#f6f8fa" opacity=".85"><circle cx="3" cy="4" r="1.1"/><circle cx="13" cy="9" r="1.3"/><circle cx="7" cy="17" r="1"/><circle cx="19" cy="18" r="1.2"/><circle cx="17" cy="2" r=".8"/></g></pattern>'
                               % (pid, base))
             res = 'url(#%s)' % pid
+        elif kind == 'sequin':
+            pid = self.uid('p')
+            self.parts.append('<pattern id="%s" width="9" height="7" patternUnits="userSpaceOnUse"><rect width="9" height="7" fill="%s"/>'
+                              '<g fill="%s" stroke="%s" stroke-width=".4"><circle cx="2.2" cy="1.8" r="2.4"/><circle cx="6.7" cy="1.8" r="2.4"/><circle cx="4.5" cy="5.3" r="2.4"/><circle cx="0" cy="5.3" r="2.4"/><circle cx="9" cy="5.3" r="2.4"/></g>'
+                              '<g fill="#fff" opacity=".6"><circle cx="1.5" cy="1.1" r=".55"/><circle cx="6.0" cy="1.0" r=".45"/><circle cx="3.9" cy="4.5" r=".6"/></g>'
+                              '<g fill="%s" opacity=".9"><circle cx="7.2" cy="2.4" r=".9"/><circle cx="1" cy="5.8" r=".8"/></g></pattern>'
+                              % (pid, rgb([v * .3 for v in vec['rgb']]), base, rgb([v * .55 for v in vec['rgb']]), rgb([min(255, v * 1.5 + 60) for v in vec['rgb']])))
+            res = 'url(#%s)' % pid
+        elif kind == 'velvet':
+            gid = self.uid('g')
+            self.parts.append('<linearGradient id="%s" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="34" y2="3" spreadMethod="reflect">'
+                              '<stop offset="0" stop-color="%s"/><stop offset=".35" stop-color="%s"/><stop offset=".62" stop-color="%s"/><stop offset=".78" stop-color="%s"/><stop offset="1" stop-color="%s"/></linearGradient>'
+                              % (gid, rgb([v * .30 for v in vec['rgb']]), rgb([v * .85 for v in vec['rgb']]), rgb([min(255, v * 1.15 + 20) for v in vec['rgb']]),
+                                 rgb([min(255, v * 1.2 + 70) for v in vec['rgb']]), rgb([v * .45 for v in vec['rgb']])))
+            res = 'url(#%s)' % gid
+        elif kind == 'fuzz':
+            pid = self.uid('p')
+            self.parts.append('<pattern id="%s" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="%s"/>'
+                              '<g stroke="#cfe89a" stroke-width=".9" stroke-linecap="round" opacity=".7"><path d="M1 2L1.6 5"/><path d="M4 1L4.3 4"/><path d="M7 3L7.6 6.5"/><path d="M2.5 7L3 9.6"/><path d="M8.5 8L9 10"/></g>'
+                              '<g stroke="%s" stroke-width="1" stroke-linecap="round" opacity=".7"><path d="M5 5.5L5.4 8"/><path d="M9 0L9.3 2"/><path d="M0 6L.3 8.4"/></g></pattern>'
+                              % (pid, base, rgb([v * .5 for v in vec['rgb']])))
+            res = 'url(#%s)' % pid
         self.fills[key] = res
         return res
 

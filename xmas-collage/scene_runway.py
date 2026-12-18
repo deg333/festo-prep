@@ -9,11 +9,12 @@ from PIL import Image
 import paper as P
 from paper import build, circle_poly, rect_poly, rrect_poly, spline_closed, stroke_polys, star_poly
 import scene_set as SC
+import scene_snoop as SN
 from scene_set import add, brad, pin
 from render import Group, ease, ease_out, lerp, seg, ease_in
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OFF = 6.36
+OFF = 8.46
 EV = []                       # prologue sound events (absolute film time)
 
 GROUND = 586.0                # runway walking line
@@ -23,12 +24,15 @@ MACHINES = [('WD-18', 'wd18.jpg', 196, False, False, .10),
             ('W-25', 'w25.jpg', 214, False, False, 1.15),
             ('W-25H', 'w25.jpg', 236, True, True, 2.20),
             ('Phoenix', 'phoenix.png', 226, False, False, 3.25)]
-WALK, PAUSE = 1.15, .55
+WALK, PAUSE = .95, .50
+STAGGER = .85
+ORDER = [('m', 0), ('s', 0), ('m', 1), ('s', 1), ('m', 2), ('s', 2), ('m', 3), ('s', 3)]
+T0 = [.10 + STAGGER * i for i in range(len(ORDER))]
 FLASH_OFFS = (.06, .21, .36)
 
 
 def load_cutout(fname, height):
-    im = Image.open(os.path.join(HERE, 'assets', 'winpak', fname)).convert('RGBA')
+    im = Image.open(fname if os.path.isabs(fname) else os.path.join(HERE, 'assets', 'winpak', fname)).convert('RGBA')
     bg = Image.new('RGBA', im.size, (255, 255, 255, 255))
     bg.alpha_composite(im)
     rgb = bg.convert('RGB')
@@ -129,6 +133,18 @@ def build_machines():
     return ms
 
 
+def build_walkers():
+    ms = build_machines()
+    sn = SN.build_snoops()
+    ws = []
+    for i, (kind, idx) in enumerate(ORDER):
+        w = (ms if kind == 'm' else sn)[idx]
+        w['t0'] = T0[i]
+        w['kind'] = 'snoop' if kind == 's' else 'machine'
+        ws.append(w)
+    return ws
+
+
 def build_paparazzi():
     people = []
     coats = [(44, 46, 62), (112, 40, 54), (32, 56, 96), (84, 92, 56), (196, 142, 52)]
@@ -188,15 +204,12 @@ def machine_x(m, t):
 
 
 def flash_schedule():
-    """list of (time, photographer idx, machine idx)"""
+    """list of (time, photographer idx, walker idx)"""
     out = []
-    k = 0
-    for mi, m in enumerate(MACHINES):
-        tp = m[5] + WALK
+    for wi in range(len(ORDER)):
+        tp = T0[wi] + WALK
         for j, o in enumerate(FLASH_OFFS):
-            out.append((tp + o, (k * 2 + j * 3) % 5, mi))
-        k += 1
-    # final group photo near the end of the whole film (film time)
+            out.append((tp + o, (wi * 2 + j * 3) % 5, wi))
     return out
 
 
@@ -246,6 +259,13 @@ def animate_prologue(W, t):
         root.pos = (x, GROUND - bob)
         root.rot = sway
         root.scl = (sc_x * (-1 if m['flip'] else 1) * 1.0, 1)
+        if m['kind'] == 'snoop':
+            root.rot = sway * 1.4
+            root.scl = (sc_x * .92, .92)
+            SN.animate_snoop(m, t, ph, u, phi, x, show, PAUSE)
+            SN.animate_sparks(m, t, show, bool(flash_amt(t)) and ph == 'pose')
+            m['g'].lift = 0.0
+            continue
         swing = 30 * math.sin(phi) if walking else (6 * math.sin(u * 10) if ph == 'pose' else 0)
         m['legs'][0].rot = swing
         m['legs'][1].rot = -swing
@@ -275,14 +295,18 @@ def animate_prologue(W, t):
 def prologue_events():
     EV.clear()
     # heel clicks while walking
-    for m in MACHINES:
-        for seg_ in ((m[5], m[5] + WALK), (m[5] + WALK + PAUSE, m[5] + 2 * WALK + PAUSE)):
+    for wi, (kind, idx) in enumerate(ORDER):
+        t0 = T0[wi]
+        for seg_ in ((t0, t0 + WALK), (t0 + WALK + PAUSE, t0 + 2 * WALK + PAUSE)):
             t = seg_[0] + .08
             while t < seg_[1] - .05:
-                x = (machine_x(dict(t0=m[5]), t)[0] - 640) / 640
+                x = (machine_x(dict(t0=t0), t)[0] - 640) / 640
                 EV.append((t, 'heel', .55, max(-1, min(1, x))))
                 t += 1 / 6.0
-        EV.append((m[5] + WALK + .05, 'whoosh', .5, 0))
+        EV.append((t0 + WALK + .05, 'whoosh', .5, 0))
+        if kind == 's' and idx < 2:     # glitter pips when a sequin suit catches the flashes
+            for j in range(6):
+                EV.append((t0 + WALK + .04 + .075 * j, 'pip', .32, 3 + 2 * j + idx))
     for (tf, pi, mi) in FLASHES:
         EV.append((tf, 'shutter', .8, (pi - 2) * .3))
     for (tf, pi) in FINAL_FLASHES:

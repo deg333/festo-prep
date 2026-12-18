@@ -323,7 +323,7 @@ def build_world():
     W_.rd = [SC.build_reindeer(108, 582, 300, flip=-1), SC.build_reindeer(236, 584, 400, flip=-1)]
     W_.fg = SC.build_foreground()
     W_.runway = SR.build_runway()
-    W_.machines = SR.build_machines()
+    W_.machines = SR.build_walkers()
     W_.people, W_.wash = SR.build_paparazzi()
     W_.dove = build_dove()
     # ---- plates
@@ -716,7 +716,7 @@ def animate_core(W_, t):
     return CAM.at(t), flat_amt(t)
 
 
-PRO_CAM = Camera([(0.0, 640, 400, 1.12), (3.0, 640, 394, 1.17), (5.2, 640, 390, 1.2), (OFF, 640, 390, 1.2)])
+PRO_CAM = Camera([(0.0, 640, 400, 1.12), (4.0, 640, 394, 1.17), (7.0, 640, 390, 1.2), (OFF, 640, 390, 1.2)])
 
 
 def animate(W_, t):
