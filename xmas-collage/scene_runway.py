@@ -14,7 +14,8 @@ from scene_set import add, brad, pin
 from render import Group, ease, ease_out, lerp, seg, ease_in
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OFF = 9.30
+OFF = 10.56
+DELAY = 1.26      # runway is revealed (camera pulls back) before the first walker enters
 EV = []                       # prologue sound events (absolute film time)
 
 GROUND = 586.0                # runway walking line
@@ -27,7 +28,7 @@ MACHINES = [('WD-18', 'wd18.jpg', 196, False, False, .10),
 WALK, PAUSE = .95, .50
 STAGGER = .85
 ORDER = [('m', 0), ('s', 0), ('m', 1), ('s', 1), ('m', 2), ('s', 2), ('m', 3), ('s', 3), ('s', 4)]
-T0 = [.10 + STAGGER * i for i in range(len(ORDER))]
+T0 = [.10 + DELAY + STAGGER * i for i in range(len(ORDER))]
 FLASH_OFFS = (.06, .21, .36)
 
 
@@ -85,9 +86,11 @@ def build_runway():
     def edge(p):
         p.line([(-56, 573), (1336, 573)], (232, 190, 90), 1.6)
         p.line([(-74, 592), (1354, 592)], (232, 190, 90), 1.6)
-    add('rw_front', build([front], ('marbled', dict(pal=((46, 50, 70), (70, 76, 100), (96, 102, 126)), scale=1.4)), decor=bulbs, seed=700, step=120, jit=1, ss=1.1), 3, 5.0, lift=3.0, jitter=.5)
-    add('rw_top', build([top], ('sugar', dict(color=(238, 232, 220))), seed=701, step=120, jit=1, ss=1.1), 3, 5.1, lift=2.0, jitter=.5)
-    add('rw_carpet', build([carpet], ('sugar', dict(color=(188, 40, 52))), decor=edge, seed=702, step=120, jit=.8, ss=1.1), 3, 5.2, lift=1.2, jitter=.5)
+    rwn = []
+    rwn.append(add('rw_front', build([front], ('marbled', dict(pal=((46, 50, 70), (70, 76, 100), (96, 102, 126)), scale=1.4)), decor=bulbs, seed=700, step=120, jit=1, ss=1.1), 3, 5.0, lift=3.0, jitter=.5))
+    rwn.append(add('rw_top', build([top], ('sugar', dict(color=(238, 232, 220))), seed=701, step=120, jit=1, ss=1.1), 3, 5.1, lift=2.0, jitter=.5))
+    rwn.append(add('rw_carpet', build([carpet], ('sugar', dict(color=(188, 40, 52))), decor=edge, seed=702, step=120, jit=.8, ss=1.1), 3, 5.2, lift=1.2, jitter=.5))
+    out['rw'] = rwn
     # spotlight beams (tissue)
     out['beams'] = []
     for i, (ax, bx0, bx1) in enumerate(((330, 500, 740), (950, 540, 780))):
@@ -233,8 +236,11 @@ def animate_prologue(W, t):
     ms, people, wash, rw = W.machines, W.people, W.wash, W.runway
     # beams fade
     for b in rw['beams']:
-        b.alpha = (1.0 + .12 * math.sin(t * 13)) * (1 - ease(seg(t, OFF - 1.0, OFF - .2)))
+        b.alpha = (1.0 + .12 * math.sin(t * 13)) * ease(seg(t, 1.2, 2.4)) * (1 - ease(seg(t, OFF - 1.0, OFF - .2)))
         b.vis = b.alpha > .02
+    rise = 1 - ease(seg(t, .35, 1.55))
+    for n in rw['rw']:
+        n.pos = (0, 170 * rise)
     for m in ms:
         x, ph, u = machine_x(m, t)
         root = m['root']
@@ -276,7 +282,7 @@ def animate_prologue(W, t):
         i = p['i']
         f = fa.get(i, 0.0)
         lookup = 3.0 * math.sin(t * 5 + i * 1.7)
-        p['root'].pos = (p['x'], 658 + 3 * math.sin(t * 4 + i))
+        p['root'].pos = (p['x'], 658 + 3 * math.sin(t * 4 + i) + 150 * (1 - ease(seg(t, .55 + .1 * i, 1.75 + .1 * i))))
         p['root'].vis = False
         p['cam'].pos = (0, -34 - (6 if f > 0 else 0) + (1.5 * math.sin(t * 7 + i)))
         p['arms'][0].rot = 6 + lookup + (8 if f > 0 else 0)
@@ -311,8 +317,11 @@ def prologue_events():
         EV.append((tf, 'shutter', .8, (pi - 2) * .3))
     for (tf, pi) in FINAL_FLASHES:
         EV.append((tf, 'shutter', .7, (pi - 2) * .3))
+    EV.append((.40, 'slide', .5, 0))
+    EV.append((.62, 'slide', .4, 1))
+    EV.append((.95, 'whoosh', .35, 0))
     # strut groove: soft thump on the beat, paper tick on the off-beat
-    t = 0.0
+    t = 1.26
     while t < OFF + .3:
         EV.append((t, 'thump', .5, 0))
         EV.append((t + .42, 'gtick', .12, 0))

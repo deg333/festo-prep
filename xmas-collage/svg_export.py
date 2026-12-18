@@ -124,6 +124,14 @@ class Defs:
                               '<g fill="#f6f8fa" opacity=".85"><circle cx="3" cy="4" r="1.1"/><circle cx="13" cy="9" r="1.3"/><circle cx="7" cy="17" r="1"/><circle cx="19" cy="18" r="1.2"/><circle cx="17" cy="2" r=".8"/></g></pattern>'
                               % (pid, base))
             res = 'url(#%s)' % pid
+        elif kind == 'bauble':
+            gid = self.uid('g')
+            c = vec['rgb']
+            self.parts.append('<radialGradient id="%s" cx=".5" cy=".5" r=".55" fx=".38" fy=".33">'
+                              '<stop offset="0" stop-color="#ffffff"/><stop offset=".18" stop-color="%s"/><stop offset=".6" stop-color="%s"/>'
+                              '<stop offset=".9" stop-color="%s"/><stop offset="1" stop-color="%s"/></radialGradient>'
+                              % (gid, rgb([min(255, v * .5 + 140) for v in c]), rgb([v * .9 for v in c]), rgb([v * .42 for v in c]), rgb([v * .3 + 40 for v in c])))
+            res = 'url(#%s)' % gid
         elif kind == 'sequin':
             pid = self.uid('p')
             self.parts.append('<pattern id="%s" width="9" height="7" patternUnits="userSpaceOnUse"><rect width="9" height="7" fill="%s"/>'

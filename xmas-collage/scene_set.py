@@ -168,22 +168,18 @@ def build_backdrop(ev=None):
                 polys += stroke_polys([(bx, by), (bx + fr * .30 * math.cos(a2), by + fr * .30 * math.sin(a2))], fr * .10)
         add('flake%d' % i, build(polys, ('sugar', dict(color=(248, 250, 253))), seed=70 + i, step=30, jit=.4), 1, 9 + i * .01,
             pos=(fx, fy), rot=rot, lift=3.0)
-    # hanging baubles (string + ball)
-    hung = [(112, 214, 21, ICEPALE, 'a'), (196, 150, 17, (236, 242, 250), 'b'), (330, 118, 16, ICE, 'a'),
-            (952, 126, 16, (236, 242, 250), 'b'), (1092, 188, 20, ICEPALE, 'a'), (1172, 140, 17, ICE, 'b')]
-    for i, (bx, by, br, col, kind) in enumerate(hung):
+    # hanging baubles: big, glossy glass balls in the photo's white / ice blue / silver palette
+    hung = [(100, 252, 44, (190, 214, 246), 0), (222, 178, 36, (246, 249, 255), 3), (352, 132, 31, (70, 120, 205), 0),
+            (938, 142, 32, (246, 249, 255), 3), (1084, 226, 45, (60, 110, 205), 0), (1186, 160, 36, (196, 218, 248), 3)]
+    for i, (bx, by, br, col, band) in enumerate(hung):
         add('str%d' % i, build([rect_poly(-.8, 0, .8, by - br)], ('sugar', dict(color=(236, 240, 246))), step=60, jit=.1, pad=3), 1, 10, pos=(bx, 0), lift=1.2)
 
-        def dec(p, br=br, kind=kind, col=col):
-            if kind == 'a':
-                for k in range(3):
-                    p.arc(0, 0, br * (.9 - .25 * k), br * (.9 - .25 * k), 200, 340, (255, 255, 255), 1.1)
-                p.circle(-br * .35, -br * .4, br * .18, fill=(255, 255, 255))
-            else:
-                for k in range(-2, 3):
-                    p.line([(k * br * .4, -br), (k * br * .4 + br * .3, br)], (110, 150, 210), 1.0)
-        add('bauble%d' % i, build([circle_poly(0, 0, br, 26)], ('sugar', dict(color=col)), decor=dec, seed=80 + i, step=9), 1, 10.1, pos=(bx, by), lift=2.2, jitter=.5)
-        add('cap%d' % i, build([rrect_poly(0, 0, br * .7, br * .35, 2, 2)], ('foil', dict(color=(214, 184, 100))), seed=90 + i), 1, 10.2, pos=(bx, by - br - 1), lift=2.0, jitter=.3)
+        def dec(p, br=br):
+            p.poly([(-br * .62, -br * .50), (-br * .38, -br * .66), (-br * .22, -br * .58), (-br * .46, -br * .34)], (255, 255, 255))
+            p.circle(-br * .36, -br * .40, br * .07, fill=(255, 255, 255))
+        add('bauble%d' % i, build([circle_poly(0, 0, br, 34)], ('bauble', dict(color=col, rad=br, band=band)), decor=dec, seed=80 + i, step=12, jit=.15, edge=.3, ss=2.4), 1, 10.1,
+            pos=(bx, by), lift=3.0, jitter=.5)
+        add('cap%d' % i, build([rrect_poly(0, 0, br * .52, br * .26, 2, 2)], ('foil', dict(color=(205, 214, 228))), seed=90 + i), 1, 10.2, pos=(bx, by - br - 2), lift=2.4, jitter=.3)
     # pearl garland (a single paper strip of pearls) pinned at both ends
     pts = []
     N = 22

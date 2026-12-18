@@ -264,7 +264,43 @@ def st_fuzz(w, h, r, ss, color=(92, 170, 60), **_):
     return np.clip(img * (1 - dark * .45), 0, 1)
 
 
-STOCKS = dict(sequin=st_sequin, velvet=st_velvet, fuzz=st_fuzz, image=st_image, sugar=st_sugar, kraft=st_kraft, newsprint=st_newsprint, graph=st_graph, marbled=st_marbled,
+
+def st_bauble(w, h, r, ss, color=(60, 110, 200), rad=30.0, band=0, _min=(0, 0), **_):
+    """mirror-ball glass bauble: sphere normals, sky/horizon environment reflection, fresnel rim, soft window light"""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    x = (xx / ss + _min[0]) / rad
+    y = (yy / ss + _min[1]) / rad
+    rr2 = x * x + y * y
+    nz = np.sqrt(np.clip(1 - rr2, 0, 1))
+    ry = 2 * nz * y                                  # reflected ray, +y is down
+    rx = 2 * nz * x
+    rz = 2 * nz * nz - 1
+    col = _col(color)
+    up = np.clip(-ry * .5 + .5, 0, 1)                # 1 = sky, 0 = ground
+    sky = np.array([.93, .97, 1.0], np.float32)
+    hor = np.array([.10, .20, .42], np.float32)
+    grd = np.array([.62, .78, .96], np.float32)
+    env = np.where((ry < 0)[..., None], hor + (sky - hor) * (np.clip(-ry * 1.6, 0, 1) ** .8)[..., None],
+                   hor + (grd - hor) * (np.clip(ry * 1.4, 0, 1) ** .9)[..., None])
+    base = env * (.35 + .75 * col)
+    if band:
+        stripe = (np.sin(y * 6.2 * band) > .25)[..., None]
+        base = np.where(stripe, base * .55 + _col((255, 255, 255)) * .45, base)
+    lamb = np.clip(-.45 * x - .55 * y + .70 * nz, 0, 1)[..., None]
+    base = base * (.62 + .55 * lamb)
+    win = np.exp(-(((rx + .48) / .20) ** 2 + ((ry + .52) / .13) ** 2))[..., None]
+    base = base + win * .9
+    spec = np.exp(-(((x + .36) / .055) ** 2 + ((y + .40) / .055) ** 2))[..., None]
+    base = base + spec * 1.2
+    rim = (np.clip(1 - nz, 0, 1) ** 2.4)[..., None]
+    base = base * (1 - rim * .55) + rim * .28 * np.array([.7, .85, 1.0], np.float32)
+    bounce = np.exp(-(((x - .30) / .42) ** 2 + ((y - .70) / .16) ** 2))[..., None]
+    base = base + bounce * .22 * np.array([.5, .75, 1.0], np.float32)
+    out = np.where((rr2 < 1.15)[..., None], base, col)
+    return np.clip(out, 0, 1)
+
+
+STOCKS = dict(bauble=st_bauble, sequin=st_sequin, velvet=st_velvet, fuzz=st_fuzz, image=st_image, sugar=st_sugar, kraft=st_kraft, newsprint=st_newsprint, graph=st_graph, marbled=st_marbled,
               tissue=st_tissue, halftone=st_halftone, origami=st_origami, foil=st_foil, flock=st_flock)
 
 
