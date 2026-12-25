@@ -25,3 +25,22 @@ Pages: `festo-air-prep-sim.html` (3D simulation), `pneumatic-schematic.html` (sc
 
 Build: `python3 build.py` inlines `src/*` and `vendor/three.min.js` (three.js r160, MIT).
 Logic only (no DOM): `src/sim.js` can be run in node.
+
+## Valve bank simulator
+
+Open **`valve-bank-sim.html`** in a browser (single self-contained file, works offline apart from the web font).
+
+A valve-terminal simulator: air prep unit (filter, regulator, gauge) and a manual 3/2 shutoff feed a manifold bank
+with one inlet (port 1) and two exhausts (ports 3 and 5). Seven stations:
+
+- 5/2 → double-acting cylinder on a lever linkage (clevis cap pivot, 90° swing)
+- 5/3 closed centre → lever (holds mid-stroke)
+- 5/2 → butterfly product valve (quarter turn)
+- 5/3 exhaust centre → vertical lift with pilot-operated check valves
+- 3/2 NC → clamp, 3/2 NO → stop gate, 3/2 NC → blow-off nozzles
+
+Each cylinder has bore/rod (ISO 12–100 mm), stroke, load, meter-out speed controls and adjustable cushions. Live plots
+show position, velocity and air use (L/min and SCFM), with forces in N and lbf. HMI-style alarms cover low bank
+pressure, shutoff closed, high air use, motion timeouts, hard end-of-stroke impacts, lift drift, low clamp force and
+low blow-off pressure. The `#symbols` tab is an ISO 1219 symbols guide. The script is commented in labelled sections
+with plain variable names.
