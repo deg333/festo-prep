@@ -1,0 +1,1960 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pneumatic valve bank simulator</title>
+<meta name="claude:search" content="A browser pneumatic simulator built around a valve terminal: an air prep unit with filter, regulator and gauge, a manual 3/2 shutoff, and a manifold valve bank with 5/2, 5/3 and 3/2 stations driving cylinders, lever linkages, a butterfly valve, a vertical lift with pilot-operated checks, a clamp, a stop gate and blow-off nozzles. Lines change colour with pressure, pistons move with real flow, cushion and load physics, and live plots show position, velocity and air consumption. A second tab is an ISO 1219 symbols guide. Similar to FluidSIM-style training software.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* Theme colours: light-dark() picks the light or dark value automatically.
+   --air0 = vented line colour, --air1 = fully pressurised line colour. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0a0d18);--zone:light-dark(#eef2ff,#11172e);--ink:light-dark(#0b0d12,#e8ecf8);--mut:light-dark(#4b5368,#9aa3bd);
+--line:light-dark(#c9d1e6,#2a3354);--cob:#1240e0;--cobt:light-dark(#1240e0,#7d9bff);--acc:light-dark(#e8590c,#ff8a3d);--ok:light-dark(#15803d,#4ade80);
+--grid:light-dark(#e3e8f6,#161d38);--air0:light-dark(#a3abbf,#4b5472);--air1:light-dark(#1240e0,#6f93ff);--sym:light-dark(#0b0d12,#dfe5f5);--fill:light-dark(#ffffff,#0e1329);--prod:light-dark(#0f9d8a,#2dd4bf)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+/* Blue title bar with tabs and run controls */
+header{background:var(--cob);color:#fff;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:10px 16px}
+h1{font:600 21px/1.1 "Space Grotesk",Inter,sans-serif;margin:0}
+nav{display:flex;gap:4px}
+nav a{color:#fff;text-decoration:none;padding:7px 12px;border-radius:6px;font-weight:500;font-size:14px;border:1px solid transparent}
+nav a.on{background:#fff;color:var(--cob)}
+nav a:not(.on){border-color:#ffffff66}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
+button,select,input{font:inherit;font-size:14px;color:inherit}
+header button,header select{background:#ffffff1f;color:#fff;border:1px solid #ffffff66;border-radius:6px;min-height:38px;padding:0 12px;cursor:pointer}
+header select option{color:#000}
+#run.on{background:#fff;color:var(--cob)}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+/* Simulator layout: drawing top-left, plots under it, side panel on the right */
+#sim{flex:1;display:grid;grid-template:"stage side" minmax(0,1fr) "chart side" 230px/minmax(0,1fr) 360px;min-height:0}
+#stage{grid-area:stage;position:relative;overflow:hidden}
+#cv{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.zoom{position:absolute;right:10px;top:10px;display:flex;gap:6px}
+.zoom button{width:38px;height:38px;border-radius:6px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600}
+#tip{position:absolute;left:10px;bottom:8px;right:60px;font-size:12px;color:var(--mut);pointer-events:none}
+#chartw{grid-area:chart;border-top:1px solid var(--line);position:relative}
+#chart{width:100%;height:100%;display:block}
+/* Side panel cards: air supply, alarms, stations */
+#side{grid-area:side;background:var(--zone);border-left:1px solid var(--line);overflow-y:auto;padding:12px}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px}
+.card.sel{border-color:var(--cobt);box-shadow:0 0 0 2px color-mix(in srgb,var(--cobt) 30%,transparent)}
+.card h2,.card h3{font:600 15px/1.25 "Space Grotesk",Inter,sans-serif;margin:0}
+.hd{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.hd .x{border:0;background:none;color:var(--mut);cursor:pointer;width:36px;height:36px;font-size:18px}
+.sub{color:var(--mut);font-size:13px}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 6px}
+.sol{min-height:44px;padding:0 14px;border-radius:6px;border:1.5px solid var(--cobt);background:var(--bg);color:var(--cobt);font-weight:600;cursor:pointer;user-select:none;touch-action:none}
+.sol.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.ro{font-size:13px;color:var(--mut);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 10px;margin-top:6px}
+.ro b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 4px}
+.big div{background:var(--zone);border-radius:6px;padding:6px 8px}
+.big b{display:block;font:600 19px/1.2 "Space Grotesk",Inter,sans-serif;font-variant-numeric:tabular-nums}
+.big span{font-size:12px;color:var(--mut)}
+details{margin-top:8px}
+summary{cursor:pointer;font-weight:500;font-size:14px;color:var(--cobt);min-height:32px;display:flex;align-items:center}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+.f select,.f input[type=number]{width:100%;min-height:36px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:0 8px}
+.r{margin:8px 0;font-size:13px}
+.r span{display:flex;justify-content:space-between}
+.r input{width:100%}
+.ck{display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0;min-height:32px}
+.ck input{width:20px;height:20px}
+.toggle{min-height:44px;padding:0 14px;border-radius:6px;font-weight:600;cursor:pointer;border:1.5px solid var(--ok);background:var(--ok);color:#fff}
+.toggle.off{background:var(--bg);color:var(--acc);border-color:var(--acc)}
+#add,.wide{width:100%;min-height:44px;border:1.5px dashed var(--cobt);border-radius:8px;background:none;color:var(--cobt);font-weight:600;cursor:pointer;margin-bottom:10px}
+.note{font-size:12px;color:var(--mut);margin:6px 0 0}
+/* Symbols guide page */
+#guide{flex:1;overflow-y:auto}
+#guide .wrap{max-width:1240px;margin:0 auto;padding:22px 16px 60px}
+#guide h2{font:600 34px/1.05 "Space Grotesk",Inter,sans-serif;margin:6px 0 10px}
+#guide h3{font:600 20px/1.2 "Space Grotesk",Inter,sans-serif;margin:34px 0 12px}
+#guide p{max-width:70ch}
+.lead{font-size:17px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.sym{background:var(--zone);border-radius:8px;padding:12px}
+.sym svg{width:100%;height:auto;display:block;background:var(--bg);border-radius:6px;margin-bottom:8px}
+.sym h4{font:600 15px/1.25 "Space Grotesk",Inter,sans-serif;margin:0 0 4px}
+.sym p{font-size:14px;margin:0;color:var(--mut)}
+.read{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;align-items:center;background:var(--zone);border-radius:10px;padding:16px}
+.read svg{width:100%;height:auto;background:var(--bg);border-radius:8px}
+.read ul{margin:0;padding-left:18px}
+.read li{margin:6px 0}
+table.ports{border-collapse:collapse;margin-top:10px;font-size:14px}
+table.ports td,table.ports th{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left}
+.svgs line,.svgs path,.svgs rect,.svgs circle,.svgs polyline,.svgs polygon{vector-effect:non-scaling-stroke}
+.svgs{stroke:var(--sym);fill:none;stroke-width:1.6}
+.svgs text{fill:var(--mut);stroke:none;font:11px Inter,sans-serif}
+.svgs .fl{fill:var(--sym)}
+.svgs .bl{stroke:var(--cobt)}
+.svgs .blf{fill:var(--cobt);stroke:none}
+.svgs .dash{stroke-dasharray:4 3}
+/* Alarm banner over the drawing, and the alarm list rows (H red, M amber, L blue) */
+#alban{position:absolute;left:10px;top:10px;max-width:calc(100% - 150px);min-height:40px;border-radius:6px;border:0;padding:0 12px;font-weight:600;font-size:14px;color:#fff;background:#c81e1e;cursor:pointer;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#alban.M{background:#b45309}#alban.L{background:#1240e0}
+#alban.flash{animation:alfl 1s steps(2) infinite}@keyframes alfl{50%{filter:brightness(1.4)}}
+.al{display:grid;grid-template-columns:6px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.al>i{align-self:stretch;border-radius:2px;background:var(--cobt)}
+.al>i.H{background:#dc2626}.al>i.M{background:#d97706}
+.al.un .msg{font-weight:600}.al.off .msg{color:var(--mut)}
+.al .tm{color:var(--mut);font-size:12px}
+.al button{min-height:40px;min-width:52px;border-radius:6px;border:1.5px solid var(--cobt);background:var(--bg);color:var(--cobt);font-weight:600;cursor:pointer}
+#allist{max-height:260px;overflow-y:auto}
+[hidden]{display:none!important}
+/* Phones and narrow windows: stack everything in one column */
+@media(max-width:900px){
+ body{display:block;height:auto}
+ #sim{grid-template:"stage" 58vh "chart" 220px "side" auto/minmax(0,1fr)}
+ #side{border-left:0;border-top:1px solid var(--line)}
+ .read{grid-template-columns:minmax(0,1fr)}
+ #guide h2{font-size:28px}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}#alban.flash{animation:none}}
+</style>
+</head>
+<body>
+<header>
+ <h1>Pneumatic valve bank simulator</h1>
+ <nav><a href="#sim" id="tsim" class="on">Simulator</a><a href="#symbols" id="tsym">Symbols guide</a></nav>
+ <div class="ctl" id="simctl">
+  <button id="run" class="on" aria-pressed="true">Pause</button>
+  <button id="reset" title="Vent everything and return cylinders">Reset</button>
+  <select id="spd" aria-label="Simulation speed"><option value="1">Real time</option><option value="0.5">½ speed</option><option value="0.25">¼ speed</option><option value="0.1">1/10 speed</option></select>
+ </div>
+</header>
+
+<main id="sim">
+ <div id="stage">
+  <canvas id="cv" aria-label="Pneumatic schematic and machine animation"></canvas>
+  <button id="alban" hidden></button>
+  <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Fit to view">⤢</button></div>
+  <div id="tip">Click a solenoid coil or the shutoff lever to operate it. Drag to pan, scroll or pinch to zoom, click a station to edit it.</div>
+ </div>
+ <div id="chartw"><canvas id="chart" aria-label="Position, velocity and air consumption plots"></canvas></div>
+ <aside id="side">
+  <section class="card" id="alcard">
+   <div class="hd"><h2>Alarms</h2><span id="alsum" class="sub">No alarms</span></div>
+   <div class="btns"><button id="ackall" class="sol">Acknowledge all</button><button id="alhist" class="sol" aria-pressed="false">Show log</button></div>
+   <div id="allist"></div>
+   <details><summary>Alarm limits</summary>
+    <div class="f"><label for="a_motionTimeoutSec">Motion timeout (s)</label><input type="number" id="a_motionTimeoutSec" data-a="motionTimeoutSec" min="0.5" max="30" step="0.5"></div>
+    <div class="f"><label for="a_lowPressureBar">Low pressure below (bar)</label><input type="number" id="a_lowPressureBar" data-a="lowPressureBar" min="0" max="8" step="0.1"></div>
+    <div class="f"><label for="a_hardImpactMps">Hard impact above (m/s)</label><input type="number" id="a_hardImpactMps" data-a="hardImpactMps" min="0.1" max="3" step="0.05"></div>
+    <div class="f"><label for="a_highAirUseLpm">High air use above (L/min)</label><input type="number" id="a_highAirUseLpm" data-a="highAirUseLpm" min="10" max="5000" step="10"></div>
+    <p class="note">Motion alarms use the simulated piston position as end-of-stroke sensing.</p>
+   </details>
+  </section>
+  <section class="card" id="aircard">
+   <div class="hd"><h2>Air supply</h2></div>
+   <p class="sub">Supply → filter → regulator with gauge → manual 3/2 shutoff → valve bank port 1. Exhaust leaves through bank ports 3 and 5.</p>
+   <div class="r"><span><label for="reg">Regulator setting</label><b id="regv">6.0 bar</b></span><input type="range" id="reg" min="0" max="8" step="0.1" value="6"></div>
+   <div class="f"><label for="line">Shop air line pressure</label><select id="line"><option>6</option><option>7</option><option selected>8</option><option>10</option></select></div>
+   <div class="btns"><button id="shut" class="toggle" aria-pressed="true">Shutoff open</button></div>
+   <div class="big"><div><b id="aRate">0</b><span>L/min free air</span></div><div><b id="aScfm">0</b><span>SCFM</span></div><div><b id="aTot">0</b><span>L used total</span></div></div>
+   <div class="ro"><span>Regulator out <b id="pReg">0</b></span><span>Bank port 1 <b id="pMan">0</b></span></div>
+   <button class="wide" id="resair" style="margin:8px 0 0">Zero the air total</button>
+  </section>
+  <div id="stations"></div>
+  <button id="add">Add a valve station</button>
+  <button class="wide" id="defaults">Restore the default bank</button>
+  <p class="note">Physics: isothermal air, flow through each valve and needle uses an ISO 6358 style choked/subsonic flow law, pistons have mass, friction, end stops and cushion spears. Numbers are realistic in size but this is a training model, not a sizing tool.</p>
+ </aside>
+</main>
+
+<section id="guide" hidden>
+ <div class="wrap" id="gwrap"></div>
+</section>
+
+<script>
+{
+/* =====================================================================
+   PNEUMATIC VALVE BANK SIMULATOR
+   ---------------------------------------------------------------------
+   How the code is laid out, top to bottom:
+     1. Small helpers and constants (units, standard bore sizes, names)
+     2. Settings: the default machine, and loading/saving your changes
+     3. Air network physics (pressures in hoses and chambers, flow law)
+     4. Cylinder and mechanism physics (piston motion, levers, loads)
+     5. Colours read from the page theme
+     6. Canvas drawing: ISO symbols, cylinders, mechanisms, the bank
+     7. Animation of particles (blow-off air, product flow, conveyor parts)
+     8. Live plots (position, velocity, air use)
+     9. Main loop (runs the physics in small time steps every frame)
+    10. Pan, zoom and clicking on the drawing
+    11. Side panel (air supply card, station cards, settings)
+    12. Machine alarms (like a PLC/HMI would raise)
+    13. Saving and starting up
+    14. Symbols guide page (ISO 1219 symbol explanations)
+
+   Units used inside the physics:
+     pressure  = bar ABSOLUTE (atmosphere = 1.0). "Gauge" bar = absolute - 1.
+     air mass  = "normal litres" (litres of air at 1 bar abs), so
+                 mass = absolute pressure x volume in litres.
+     length    = metres, time = seconds, force = newtons.
+   ===================================================================== */
+
+/* ---------- 1. Small helpers and constants ---------- */
+
+const byId = id => document.getElementById(id);
+const PI = Math.PI;
+const clamp = (value, low, high) => value < low ? low : value > high ? high : value;
+
+const TIME_STEP = 1e-4;            // physics time step in seconds (0.1 ms)
+const GRAVITY = 9.81;              // m/s²
+const COLUMN_WIDTH = 230;          // width of one valve station on the drawing
+const BANK_LEFT_X = 390;           // x where the first station column starts
+const NEWTON_TO_LBF = 0.224809;    // convert newtons to pound-force
+const LITRES_PER_CUBIC_FOOT = 28.317; // convert L/min to SCFM
+const PASCAL_PER_BAR = 1e5;
+
+// Standard ISO cylinder bores (mm) and the usual rod diameter for each.
+const STANDARD_BORES_MM = [12, 16, 20, 25, 32, 40, 50, 63, 80, 100];
+const STANDARD_ROD_FOR_BORE_MM = {12: 6, 16: 6, 20: 8, 25: 10, 32: 12, 40: 16, 50: 20, 63: 20, 80: 25, 100: 25};
+const ROD_SIZES_MM = [4, 6, 8, 10, 12, 16, 20, 25, 32, 40];
+
+// Valve type codes. First digit = ports, second digit = positions.
+//   52m = 5/2 single solenoid with spring return (monostable)
+//   52b = 5/2 double solenoid (bistable, remembers its position)
+//   53c / 53e / 53p = 5/3 closed / exhaust / pressure centre
+//   32nc / 32no = 3/2 normally closed / normally open
+const VALVE_FULL_NAME = {
+  '52m': '5/2 single solenoid, spring return', '52b': '5/2 double solenoid',
+  '53c': '5/3 closed centre', '53e': '5/3 exhaust centre', '53p': '5/3 pressure centre',
+  '32nc': '3/2 normally closed', '32no': '3/2 normally open'};
+const VALVE_SHORT_NAME = {
+  '52m': '5/2 monostable', '52b': '5/2 bistable', '53c': '5/3 closed centre', '53e': '5/3 exhaust centre',
+  '53p': '5/3 pressure centre', '32nc': '3/2 NC', '32no': '3/2 NO'};
+
+// What each station's valve drives. "plain" is a double-acting cylinder on its own,
+// "sa" is a single-acting (spring return) cylinder on its own.
+const DRIVES_NAME = {
+  lever: 'Lever arm with load', butterfly: 'Butterfly valve', lift: 'Vertical lift', plain: 'Cylinder only',
+  clamp: 'Clamp', gate: 'Stop gate on conveyor', nozzle: 'Blow-off nozzles', sa: 'Cylinder only'};
+const DRIVES_FOR_5_PORT = ['lever', 'butterfly', 'lift', 'plain'];   // double-acting cylinders
+const DRIVES_FOR_3_PORT = ['clamp', 'gate', 'nozzle', 'sa'];          // single-acting or blow-off
+
+const isFivePort = station => station.valveType[0] === '5';
+const hasCylinder = station => station.drives !== 'nozzle';
+const rodDiameterMm = station =>
+  station.rodMm || STANDARD_ROD_FOR_BORE_MM[station.boreMm] || Math.round(station.boreMm * 0.4);
+
+/* ---------- 2. Settings: the default machine ---------- */
+
+let nextStationNumber = 1;
+
+/* Make a new station with sensible defaults; `overrides` replaces any of them. */
+function newStation(valveType, drives, overrides) {
+  return Object.assign({
+    id: 's' + (nextStationNumber++),
+    valveType,                 // see VALVE_FULL_NAME
+    drives,                    // see DRIVES_NAME
+    boreMm: 32,
+    rodMm: 0,                  // 0 = use the standard rod for the bore
+    strokeMm: 100,
+    load: 2,                   // kg on a lever or lift, N·m for a butterfly valve, number of nozzles for blow-off
+    extendSpeedPct: 45,        // flow control needle on the line that exhausts while extending (0-100 % open)
+    retractSpeedPct: 45,       // flow control needle on the line that exhausts while retracting
+    cushionLengthMm: 15,       // length of the cushion spear at each end
+    rearCushionPct: 35,        // cushion needle at the cap end (0-100 % open)
+    frontCushionPct: 35,       // cushion needle at the rod end
+    pilotCheckValves: false    // pilot-operated check valve in each cylinder line
+  }, overrides);
+}
+
+/* The machine you see when you first open the page. */
+function defaultSettings() {
+  return {
+    supplyLineBar: 8,          // shop air pressure, gauge
+    regulatorBar: 6,           // regulator setting, gauge
+    shutoffOpen: true,         // manual 3/2 shutoff after the air prep unit
+    stations: [
+      newStation('52m', 'lever', {boreMm: 32, strokeMm: 100, load: 3, retractSpeedPct: 35}),
+      newStation('53c', 'lever', {boreMm: 32, strokeMm: 100, load: 3}),
+      newStation('52m', 'butterfly', {boreMm: 40, strokeMm: 80, load: 4, extendSpeedPct: 40, retractSpeedPct: 40}),
+      newStation('53e', 'lift', {boreMm: 40, strokeMm: 100, load: 8, pilotCheckValves: true, extendSpeedPct: 22, retractSpeedPct: 30}),
+      newStation('32nc', 'clamp', {boreMm: 25, strokeMm: 25, extendSpeedPct: 60}),
+      newStation('32no', 'gate', {boreMm: 20, strokeMm: 30, extendSpeedPct: 70}),
+      newStation('32nc', 'nozzle', {load: 2})],
+    alarmLimits: defaultAlarmLimits()
+  };
+}
+function defaultAlarmLimits() {
+  return {motionTimeoutSec: 3, lowPressureBar: 4, highAirUseLpm: 300, hardImpactMps: 0.6};
+}
+
+/* Settings saved by the first version of this page used short names; translate them. */
+function upgradeOldSettings(old) {
+  if (!old || !Array.isArray(old.st)) return old;
+  const oldLimits = old.al || {};
+  return {
+    supplyLineBar: old.line, regulatorBar: old.reg, shutoffOpen: old.shut,
+    stations: old.st.map(s => ({
+      id: s.id, valveType: s.valve, drives: s.mech, boreMm: s.bore, rodMm: s.rod, strokeMm: s.stroke, load: s.load,
+      extendSpeedPct: s.sOut, retractSpeedPct: s.sIn, cushionLengthMm: s.cush,
+      rearCushionPct: s.cr, frontCushionPct: s.cf, pilotCheckValves: !!s.pocv})),
+    alarmLimits: Object.assign(defaultAlarmLimits(), {
+      motionTimeoutSec: oldLimits.tmo, lowPressureBar: oldLimits.lowP,
+      highAirUseLpm: oldLimits.hiQ, hardImpactMps: oldLimits.imp})
+  };
+}
+
+/* ---------- Simulation state ---------- */
+
+let settings;                      // the machine being simulated (saved between visits)
+let stationState = {};             // live state of each station, by station id
+let heldCoils = {};                // solenoids held down right now (momentary buttons)
+let latchedCoils = {};             // solenoids switched on and left on (toggle buttons)
+let running = true, simSpeed = 1, simTime = 0;
+let view = {x: 0, y: 0, scale: 1}; // pan and zoom of the drawing
+let selectedStation = null;        // index of the station highlighted in the panel
+let plotHistory = [], nextSampleTime = 0;
+// Air use bookkeeping, all in normal litres drawn from the supply:
+let airDrawnTotal = 0;             // since start (never reset by "zero")
+let airUsedShown = 0;              // the "L used total" readout
+let airRateLpm = 0;                // live rate in L/min
+let rateWindowTime = 0, rateWindowStartAir = 0, lastSampleAir = 0;
+
+// The air network: one entry per node (a hose, a chamber, a fixed pressure).
+let airMass, nodeVolume, nodePressure, nodeIsFixed;
+let nodeIndexByKey = {};
+let ready = false;
+
+// Fixed node numbers for the shared part of the circuit.
+const NODE = {ATMOSPHERE: 0, SUPPLY: 1, FILTER_OUT: 2, REGULATOR_OUT: 3, MANIFOLD: 4, EXHAUST_3: 5, EXHAUST_5: 6};
+
+/* Live state for a station, created the first time it is needed. */
+const stateOf = station => stationState[station.id] || (stationState[station.id] = {
+  spoolPosition: 1, spoolTarget: 1,   // 0 = left box, 1 = middle/rest box, 2 = right box (5/3)
+  pistonPos: 0, pistonVel: 0,         // metres from fully retracted, m/s (+ = extending)
+  motionPhase: 'atHome',              // 'atHome', 'atEnd' or 'moving'
+  strokeStartTime: 0, strokeDirection: 1, strokePeakSpeed: 0,
+  extendTime: null, retractTime: null,          // last measured stroke times (s)
+  extendImpact: null, retractImpact: null,      // speed when hitting the end stop (m/s)
+  peakExtendSpeed: 0, peakRetractSpeed: 0,
+  pressureForce: 0,                   // net air force on the piston (N)
+  leverAngle: -PI / 4,                // lever angle, -45° (retracted) to +45° (extended)
+  strokePerRadian: 0.05,              // how much cylinder length changes per radian of lever
+  mechanismTorque: 0, valveOpening: 0, nozzleFlow: 0,
+  checkAOpen: false, checkBOpen: false,  // pilot-operated checks piloted open
+  particles: [], productDots: []});
+
+/* ---------- 3. Air network physics ---------- */
+
+/* ISO 6358 style flow law. Given downstream/upstream pressure ratio, returns how much of
+   the choked (maximum) flow passes. Below the critical ratio 0.45 the flow is choked. */
+const CRITICAL_RATIO = 0.45;
+const FLOW_AT_0995 = Math.sqrt(1 - (0.545 / 0.55) ** 2);
+function flowFactor(pressureRatio) {
+  if (pressureRatio <= CRITICAL_RATIO) return 1;
+  if (pressureRatio < 0.995) {
+    const u = (pressureRatio - CRITICAL_RATIO) / (1 - CRITICAL_RATIO);
+    return Math.sqrt(1 - u * u);
+  }
+  return FLOW_AT_0995 * (1 - pressureRatio) / 0.005;   // straight line to zero, keeps it stable
+}
+
+/* Move air from the higher-pressure node to the lower one for one time step.
+   `conductance` sets the size of the opening (bigger = more flow). */
+function flowBetween(nodeA, nodeB, conductance) {
+  if (conductance <= 0 || nodeA === nodeB || nodeA == null || nodeB == null) return;
+  let from = nodeA, to = nodeB;
+  if (nodePressure[from] < nodePressure[to]) { from = nodeB; to = nodeA; }
+  const upstream = nodePressure[from], downstream = nodePressure[to], difference = upstream - downstream;
+  if (difference < 1e-7 || (nodeIsFixed[from] && nodeIsFixed[to])) return;
+  let massMoved = conductance * upstream * flowFactor(downstream / upstream) * TIME_STEP;
+  // Never move more than it takes to equalise the two pressures (keeps the maths stable).
+  const massToEqualise = nodeIsFixed[from] ? difference * nodeVolume[to]
+    : nodeIsFixed[to] ? difference * nodeVolume[from]
+    : difference / (1 / nodeVolume[from] + 1 / nodeVolume[to]);
+  if (massMoved > massToEqualise) massMoved = massToEqualise;
+  if (!nodeIsFixed[from]) { airMass[from] -= massMoved; nodePressure[from] = airMass[from] / nodeVolume[from]; }
+  else if (from === NODE.SUPPLY) airDrawnTotal += massMoved;   // count air taken from the shop supply
+  if (!nodeIsFixed[to]) { airMass[to] += massMoved; nodePressure[to] = airMass[to] / nodeVolume[to]; }
+}
+
+/* Flow with a different opening in each direction (a needle with a check valve in parallel). */
+function flowOneWayControl(nodeA, nodeB, conductanceAtoB, conductanceBtoA) {
+  if (nodePressure[nodeA] >= nodePressure[nodeB]) flowBetween(nodeA, nodeB, conductanceAtoB);
+  else flowBetween(nodeA, nodeB, conductanceBtoA);
+}
+
+// Flow control and cushion needle openings (0-100 %) turned into conductance.
+const flowControlConductance = percentOpen => 0.01 + 0.75 * percentOpen / 100;
+const cushionNeedleConductance = percentOpen => 0.003 + 0.1 * percentOpen / 100;
+// Two restrictions in series pass less than either one alone.
+const seriesConductance = (a, b) => a <= 0 || b <= 0 ? 0 : 1 / Math.sqrt(1 / (a * a) + 1 / (b * b));
+
+/* Areas, mass and friction of a station's cylinder. */
+function cylinderGeometry(station) {
+  const stroke = station.strokeMm / 1000;
+  const capArea = PI * (station.boreMm / 2000) ** 2;            // m², full bore side
+  const rodArea = PI * (rodDiameterMm(station) / 2000) ** 2;
+  const annulusArea = capArea - rodArea;                        // m², rod side
+  const forceAt6Bar = capArea * 6e5;
+  return {
+    stroke, capArea, annulusArea,
+    movingMass: 0.2 + station.boreMm * 0.01,     // piston + rod, kg
+    frictionForce: 6 + 0.025 * forceAt6Bar,      // seal friction, N
+    springPreload: 0.12 * forceAt6Bar,           // single-acting return spring force when retracted, N
+    springRate: 0.06 * forceAt6Bar / stroke      // spring stiffness, N/m
+  };
+}
+
+/* ---------- Clevis lever linkage geometry ----------
+   Cap end of the cylinder pivots on a fixed point C. The rod clevis drives a lever
+   of radius r that turns about a fixed pivot O at (0,0). Choosing r = stroke/√2 and
+   putting C straight below the lever pin's midpoint makes the lever swing exactly
+   90°, from -45° (cylinder retracted) to +45° (extended): a clean quarter turn. */
+function leverGeometry(station) {
+  const stroke = station.strokeMm / 1000;
+  const radius = stroke / Math.SQRT2;
+  const retractedLength = stroke + 0.07;        // pin-to-pin length when retracted, m
+  const c = Math.SQRT1_2;
+  return {stroke, radius, retractedLength, capPivotX: radius * c, capPivotY: -radius * c - retractedLength};
+}
+/* Distance from the cap pivot to the lever pin at a given lever angle. */
+function pinToPinLength(geo, angle) {
+  return Math.hypot(geo.radius * Math.cos(angle) - geo.capPivotX, geo.radius * Math.sin(angle) - geo.capPivotY);
+}
+/* Find the lever angle for a given piston extension (bisection search). */
+function leverAngleFor(geo, extension) {
+  let low = -PI / 4, high = PI / 4;
+  const wanted = geo.retractedLength + extension;
+  for (let i = 0; i < 26; i++) {
+    const mid = (low + high) / 2;
+    if (pinToPinLength(geo, mid) < wanted) low = mid; else high = mid;
+  }
+  return (low + high) / 2;
+}
+/* How fast the cylinder length changes as the lever turns (metres per radian).
+   Torque on the lever = piston force x this value. */
+function strokePerRadian(geo, angle) {
+  const dx = geo.radius * Math.cos(angle) - geo.capPivotX, dy = geo.radius * Math.sin(angle) - geo.capPivotY;
+  return (dx * (-geo.radius * Math.sin(angle)) + dy * geo.radius * Math.cos(angle)) / Math.hypot(dx, dy);
+}
+
+/* ---------- Valve flow paths ----------
+   Each valve is a list of boxes (positions). Each box lists the port pairs connected
+   in that position. Ports not listed are blocked. */
+const BOX_1TO4_2TO3 = [['1', '4'], ['2', '3']];   // supply to 4, port 2 exhausts to 3
+const BOX_1TO2_4TO5 = [['1', '2'], ['4', '5']];   // supply to 2, port 4 exhausts to 5
+function valveBoxes(valveType) {
+  switch (valveType) {
+    case '52m': case '52b': return [BOX_1TO4_2TO3, BOX_1TO2_4TO5];
+    case '53c': return [BOX_1TO4_2TO3, [], BOX_1TO2_4TO5];                               // centre: all blocked
+    case '53e': return [BOX_1TO4_2TO3, [['4', '5'], ['2', '3']], BOX_1TO2_4TO5];         // centre: 2 and 4 vent
+    case '53p': return [BOX_1TO4_2TO3, [['1', '4'], ['1', '2']], BOX_1TO2_4TO5];         // centre: 2 and 4 fed
+    case '32nc': return [[['1', '2']], [['2', '3']]];
+    default: /* 32no */ return [[['2', '3']], [['1', '2']]];
+  }
+}
+/* Is a solenoid (coil '14' or '12') on, either held or latched? */
+const coilIsOn = (station, coil) => !!(heldCoils[station.id + coil] || latchedCoils[station.id + coil]);
+/* Which air node a valve port connects to: 1, 3, 5 are the shared manifold galleries. */
+const nodeForPort = (state, port) =>
+  port === '1' ? NODE.MANIFOLD : port === '3' ? NODE.EXHAUST_3 : port === '5' ? NODE.EXHAUST_5
+  : port === '2' ? state.nodePort2 : state.nodePort4;
+
+/* (Re)build the list of air nodes. Called at start and whenever stations change.
+   Pressures already in the network are kept where the node still exists. */
+function buildAirNetwork() {
+  const oldPressures = {};
+  if (airMass) for (const key in nodeIndexByKey) oldPressures[key] = nodePressure[nodeIndexByKey[key]];
+  nodeIndexByKey = {};
+  const nodes = [];
+  const addNode = (key, litres, fixedPressure) => {
+    nodeIndexByKey[key] = nodes.length;
+    nodes.push({litres, fixedPressure, pressure: fixedPressure != null ? fixedPressure : (oldPressures[key] ?? 1)});
+  };
+  // Order matters: these match the NODE numbers above.
+  addNode('atm', 1, 1);
+  addNode('sup', 1, settings.supplyLineBar + 1);
+  addNode('flt', 0.03);
+  addNode('reg', 0.04);
+  addNode('man', 0.12);
+  addNode('ex3', 0.02);
+  addNode('ex5', 0.02);
+  for (const s of settings.stations) {
+    addNode(s.id + '2', 0.012);                     // hose from valve port 2
+    if (isFivePort(s)) addNode(s.id + '4', 0.012);  // hose from valve port 4
+    if (hasCylinder(s)) {
+      addNode(s.id + 'a', 0.01);                    // cap end chamber (A)
+      if (isFivePort(s)) addNode(s.id + 'b', 0.01); // rod end chamber (B)
+    }
+  }
+  const count = nodes.length;
+  airMass = new Float64Array(count); nodeVolume = new Float64Array(count);
+  nodePressure = new Float64Array(count); nodeIsFixed = new Uint8Array(count);
+  nodes.forEach((n, i) => { nodeVolume[i] = n.litres; nodePressure[i] = n.pressure; nodeIsFixed[i] = n.fixedPressure != null ? 1 : 0; });
+  for (const s of settings.stations) {
+    const st = stateOf(s);
+    st.nodePort2 = nodeIndexByKey[s.id + '2']; st.nodePort4 = nodeIndexByKey[s.id + '4'];
+    st.nodeCapEnd = nodeIndexByKey[s.id + 'a']; st.nodeRodEnd = nodeIndexByKey[s.id + 'b'];
+    if (hasCylinder(s)) { const g = cylinderGeometry(s); if (st.pistonPos > g.stroke) st.pistonPos = g.stroke; }
+  }
+  updateChamberVolumes();
+  for (let i = 0; i < count; i++) airMass[i] = nodePressure[i] * nodeVolume[i];
+}
+
+/* Cylinder chamber volumes change as the piston moves (3 mL dead volume at each end). */
+function updateChamberVolumes() {
+  for (const s of settings.stations) {
+    if (!hasCylinder(s)) continue;
+    const st = stateOf(s), g = cylinderGeometry(s);
+    nodeVolume[st.nodeCapEnd] = 0.003 + g.capArea * st.pistonPos * 1000;
+    if (st.nodeRodEnd != null) nodeVolume[st.nodeRodEnd] = 0.003 + g.annulusArea * (g.stroke - st.pistonPos) * 1000;
+  }
+}
+
+/* Advance the whole machine by one time step. */
+function simulationStep() {
+  updateChamberVolumes();
+  for (const s of settings.stations) {
+    if (!hasCylinder(s)) continue;
+    const st = stateOf(s);
+    nodePressure[st.nodeCapEnd] = airMass[st.nodeCapEnd] / nodeVolume[st.nodeCapEnd];
+    if (st.nodeRodEnd != null) nodePressure[st.nodeRodEnd] = airMass[st.nodeRodEnd] / nodeVolume[st.nodeRodEnd];
+  }
+  // Supply through the filter.
+  flowBetween(NODE.SUPPLY, NODE.FILTER_OUT, 2.5);
+  // Relieving regulator: opens to fill when below the setting, vents when above.
+  const pressureError = settings.regulatorBar - (nodePressure[NODE.REGULATOR_OUT] - 1);
+  if (pressureError > 0) {
+    if (nodePressure[NODE.FILTER_OUT] > nodePressure[NODE.REGULATOR_OUT])
+      flowBetween(NODE.FILTER_OUT, NODE.REGULATOR_OUT, 3 * clamp(pressureError / 0.25, 0, 1));
+  } else if (pressureError < -0.05) {
+    flowBetween(NODE.REGULATOR_OUT, NODE.ATMOSPHERE, 0.6 * clamp((-pressureError - 0.05) / 0.3, 0, 1));
+  }
+  // Manual 3/2 shutoff: open feeds the bank, closed vents the bank to atmosphere.
+  if (settings.shutoffOpen) flowBetween(NODE.REGULATOR_OUT, NODE.MANIFOLD, 3);
+  else flowBetween(NODE.MANIFOLD, NODE.ATMOSPHERE, 1.5);
+  // Exhaust galleries 3 and 5 out through the silencers.
+  flowBetween(NODE.EXHAUST_3, NODE.ATMOSPHERE, 2.5);
+  flowBetween(NODE.EXHAUST_5, NODE.ATMOSPHERE, 2.5);
+  for (const s of settings.stations) stepStation(s);
+  simTime += TIME_STEP;
+}
+
+/* ---------- 4. Cylinder and mechanism physics ---------- */
+
+/* Extra force, mass and friction that the driven mechanism puts on the piston,
+   all converted to the piston's line of motion. */
+function mechanismLoad(station, st, extension) {
+  switch (station.drives) {
+    case 'lever': case 'butterfly': {
+      const geo = leverGeometry(station), angle = leverAngleFor(geo, extension), ratio = strokePerRadian(geo, angle);
+      st.leverAngle = angle; st.strokePerRadian = ratio;
+      if (station.drives === 'lever') {
+        // Lever is 2.2 x the crank radius long with the load at the tip; lever itself weighs 0.5 kg.
+        const leverLength = 2.2 * geo.radius;
+        const gravityTorque = -(station.load * leverLength + 0.5 * leverLength / 2) * GRAVITY * Math.cos(angle);
+        st.mechanismTorque = gravityTorque;
+        return {force: gravityTorque / ratio, mass: (station.load + 0.17) * leverLength * leverLength / (ratio * ratio), friction: 0.3 / ratio};
+      }
+      // Butterfly: the disc turns a quarter turn. Seat friction torque doubles near closed.
+      const turned = angle + PI / 4;
+      st.valveOpening = turned / (PI / 2);
+      const frictionTorque = station.load * (turned < 0.1 ? 2 : 1);
+      st.mechanismTorque = frictionTorque;
+      return {force: 0, mass: 0.004 / (ratio * ratio), friction: frictionTorque / ratio};
+    }
+    case 'lift': return {force: -(station.load + 0.3) * GRAVITY, mass: station.load, friction: 0};  // lifting straight up
+    case 'clamp': return {force: 0.4 * GRAVITY, mass: 0.4, friction: 0};   // clamp jaw hangs down
+    case 'gate': return {force: -0.3 * GRAVITY, mass: 0.3, friction: 0};   // gate is lifted up
+    default: return {force: 0, mass: 0, friction: 0};
+  }
+}
+
+/* One time step for one station: valve spool, air flows, piston motion. */
+function stepStation(station) {
+  const st = stateOf(station), type = station.valveType;
+  const coil14 = coilIsOn(station, '14'), coil12 = coilIsOn(station, '12');
+
+  // Where the spool wants to be: box 0 (left), 1 (rest/centre) or 2 (right, 5/3 only).
+  if (type[1] === '3') st.spoolTarget = coil14 && !coil12 ? 0 : coil12 && !coil14 ? 2 : 1;      // 5/3: springs centre it
+  else if (type === '52b') { if (coil14 && !coil12) st.spoolTarget = 0; else if (coil12 && !coil14) st.spoolTarget = 1; } // stays put
+  else st.spoolTarget = coil14 ? 0 : 1;                                                          // spring return
+  const maxMove = TIME_STEP / 0.012;   // spool takes about 12 ms to shift
+  st.spoolPosition += clamp(st.spoolTarget - st.spoolPosition, -maxMove, maxMove);
+
+  // Air through the valve in its current box.
+  for (const [portA, portB] of valveBoxes(type)[Math.round(st.spoolPosition)])
+    flowBetween(nodeForPort(st, portA), nodeForPort(st, portB), 0.9);
+
+  // Blow-off nozzles: flow out of port 2 straight to atmosphere.
+  if (station.drives === 'nozzle') {
+    const conductance = station.load * 0.08, upstream = nodePressure[st.nodePort2];
+    st.nozzleFlow = upstream > 1.0001 ? conductance * upstream * flowFactor(1 / upstream) : 0;
+    flowBetween(st.nodePort2, NODE.ATMOSPHERE, conductance);
+    return;
+  }
+
+  const g = cylinderGeometry(station), x = st.pistonPos;
+  if (isFivePort(station)) {
+    // Meter-out: air flows freely into a chamber, but leaves it through the needle.
+    let capEndOut = flowControlConductance(station.retractSpeedPct);   // cap end exhausts while retracting
+    let rodEndOut = flowControlConductance(station.extendSpeedPct);    // rod end exhausts while extending
+    // Cushions: near each end the spear closes the main exhaust, air must pass the cushion needle too.
+    if (x < station.cushionLengthMm / 1000) capEndOut = seriesConductance(capEndOut, cushionNeedleConductance(station.rearCushionPct));
+    if (x > g.stroke - station.cushionLengthMm / 1000) rodEndOut = seriesConductance(rodEndOut, cushionNeedleConductance(station.frontCushionPct));
+    // Pilot-operated checks: air can only leave a chamber when the OTHER line has pilot pressure.
+    if (station.pilotCheckValves) {
+      st.checkAOpen = nodePressure[st.nodePort2] - 1 > 1.2;
+      st.checkBOpen = nodePressure[st.nodePort4] - 1 > 1.2;
+      if (!st.checkAOpen) capEndOut = 0;
+      if (!st.checkBOpen) rodEndOut = 0;
+    }
+    flowOneWayControl(st.nodePort4, st.nodeCapEnd, 1.0, capEndOut);   // port 4 feeds the cap end
+    flowOneWayControl(st.nodePort2, st.nodeRodEnd, 1.0, rodEndOut);   // port 2 feeds the rod end
+  } else {
+    // Single-acting: meter-in on the way in, free exhaust on the way out.
+    flowOneWayControl(st.nodePort2, st.nodeCapEnd, flowControlConductance(station.extendSpeedPct), 1.0);
+  }
+
+  // Forces on the piston.
+  const capGauge = nodePressure[st.nodeCapEnd] - 1;
+  const rodGauge = st.nodeRodEnd != null ? nodePressure[st.nodeRodEnd] - 1 : 0;
+  let force = capGauge * PASCAL_PER_BAR * g.capArea - (isFivePort(station) ? rodGauge * PASCAL_PER_BAR * g.annulusArea : 0);
+  if (!isFivePort(station)) force -= g.springPreload + g.springRate * x;   // return spring
+  st.pressureForce = force;
+  const mech = mechanismLoad(station, st, x);
+  force += mech.force;
+  const mass = g.movingMass + mech.mass, friction = g.frictionForce + mech.friction;
+
+  // Velocity: stiction when stopped, then sliding friction and a little viscous damping.
+  let velocity = st.pistonVel;
+  if (Math.abs(velocity) < 1e-4) {
+    if (Math.abs(force) <= friction) velocity = 0;
+    else velocity += (force - Math.sign(force) * friction) / mass * TIME_STEP;
+  } else {
+    const newVelocity = velocity + (force - Math.sign(velocity) * friction - 30 * velocity) / mass * TIME_STEP;
+    velocity = newVelocity * velocity < 0 ? 0 : newVelocity;   // friction can stop it, not reverse it
+  }
+
+  // New position, end stops, and stroke timing.
+  let newPos = x + velocity * TIME_STEP;
+  if (newPos <= 0) {
+    newPos = 0;
+    if (velocity < 0) {
+      if (isFivePort(station)) st.impactEvent = {direction: -1, speed: -velocity};
+      if (st.motionPhase === 'moving' && st.strokeDirection < 0) {
+        st.retractTime = simTime - st.strokeStartTime; st.retractImpact = -velocity; st.peakRetractSpeed = st.strokePeakSpeed;
+      }
+      velocity = 0;
+    }
+    st.motionPhase = 'atHome';
+  } else if (newPos >= g.stroke) {
+    newPos = g.stroke;
+    if (velocity > 0) {
+      if (isFivePort(station)) st.impactEvent = {direction: 1, speed: velocity};
+      if (st.motionPhase === 'moving' && st.strokeDirection > 0) {
+        st.extendTime = simTime - st.strokeStartTime; st.extendImpact = velocity; st.peakExtendSpeed = st.strokePeakSpeed;
+      }
+      velocity = 0;
+    }
+    st.motionPhase = 'atEnd';
+  } else {
+    if (st.motionPhase !== 'moving') {   // just left an end: start timing the stroke
+      st.strokeDirection = st.motionPhase === 'atHome' ? 1 : -1;
+      st.motionPhase = 'moving'; st.strokeStartTime = simTime; st.strokePeakSpeed = 0;
+    }
+    const speed = Math.abs(velocity);
+    if (speed > st.strokePeakSpeed) st.strokePeakSpeed = speed;
+  }
+  st.pistonPos = newPos; st.pistonVel = velocity;
+}
+
+/* ---------- 5. Colours read from the page theme ---------- */
+
+const COLOR = {};
+const colorProbe = document.createElement('i');
+colorProbe.style.display = 'none';
+document.body.appendChild(colorProbe);
+function parseRgb(text) {
+  const numbers = (text.match(/[\d.]+/g) || ['0', '0', '0']).map(Number);
+  return text.startsWith('color(') ? numbers.slice(0, 3).map(v => v * 255) : numbers.slice(0, 3);
+}
+/* Read the CSS colour variables so the canvas follows light and dark mode. */
+function readThemeColors() {
+  for (const name of ['bg', 'zone', 'ink', 'mut', 'line', 'cobt', 'acc', 'ok', 'grid', 'air0', 'air1', 'sym', 'fill', 'prod']) {
+    colorProbe.style.color = `var(--${name})`;
+    COLOR[name] = getComputedStyle(colorProbe).color;
+  }
+  COLOR.ventedRgb = parseRgb(COLOR.air0);
+  COLOR.pressurisedRgb = parseRgb(COLOR.air1);
+}
+/* Line colour for a gauge pressure: grey when vented, blue at full line pressure. */
+function pressureColor(gaugeBar) {
+  const k = clamp(gaugeBar / Math.max(1, settings.supplyLineBar), 0, 1), a = COLOR.ventedRgb, b = COLOR.pressurisedRgb;
+  return `rgb(${Math.round(a[0] + (b[0] - a[0]) * k)},${Math.round(a[1] + (b[1] - a[1]) * k)},${Math.round(a[2] + (b[2] - a[2]) * k)})`;
+}
+/* Gauge pressure (bar) of a node. */
+const gaugeBar = node => node == null ? 0 : nodePressure[node] - 1;
+/* One plot colour per station. */
+const stationColors = () => [COLOR.cobt, COLOR.acc, COLOR.ok, '#a855f7', '#0ea5e9', '#d946ef', '#ca8a04', '#64748b'];
+
+/* ---------- 6. Canvas drawing helpers ---------- */
+
+const canvas = byId('cv'), ctx = canvas.getContext('2d');
+const plotCanvas = byId('chart'), plotCtx = plotCanvas.getContext('2d');
+let pixelRatio = 1;
+
+function line(x1, y1, x2, y2) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
+function polyline(points, close) {
+  ctx.beginPath();
+  points.forEach((pt, i) => i ? ctx.lineTo(pt[0], pt[1]) : ctx.moveTo(pt[0], pt[1]));
+  if (close) ctx.closePath();
+  ctx.stroke();
+}
+/* Line with a filled arrowhead at the end (flow path inside a valve box). */
+function arrow(x1, y1, x2, y2) {
+  line(x1, y1, x2, y2);
+  const angle = Math.atan2(y2 - y1, x2 - x1), head = 5.5;
+  ctx.beginPath(); ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - head * Math.cos(angle - 0.45), y2 - head * Math.sin(angle - 0.45));
+  ctx.lineTo(x2 - head * Math.cos(angle + 0.45), y2 - head * Math.sin(angle + 0.45));
+  ctx.closePath(); ctx.fill();
+}
+function circle(x, y, radius, filled) { ctx.beginPath(); ctx.arc(x, y, radius, 0, 2 * PI); if (filled) ctx.fill(); ctx.stroke(); }
+/* Spring zig-zag along the x axis from x1 to x2. */
+function springZigzag(x1, x2, height = 7) {
+  const turns = 6;
+  ctx.beginPath(); ctx.moveTo(x1, 0);
+  for (let i = 1; i <= turns; i++) ctx.lineTo(x1 + (x2 - x1) * i / turns, i === turns ? 0 : (i % 2 ? -height : height));
+  ctx.stroke();
+}
+function label(text, x, y, opts = {}) {
+  ctx.save();
+  ctx.fillStyle = opts.color || COLOR.mut; ctx.font = opts.font || '11px Inter,sans-serif';
+  ctx.textAlign = opts.align || 'left'; ctx.textBaseline = opts.baseline || 'alphabetic';
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+/* Hatched ground symbol for a fixed pivot. */
+function groundSymbol(x, y, width = 14) {
+  ctx.save(); ctx.strokeStyle = COLOR.mut;
+  line(x - width / 2, y, x + width / 2, y);
+  for (let i = 0; i < 4; i++) line(x - width / 2 + i * width / 4 + 2, y, x - width / 2 + i * width / 4 - 2, y + 4);
+  ctx.restore();
+}
+/* Curved hose between two points, coloured by its pressure. */
+function hose(x1, y1, x2, y2, color) {
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 2.6;
+  ctx.beginPath(); ctx.moveTo(x1, y1);
+  const midY = (y1 + y2) / 2;
+  ctx.bezierCurveTo(x1, midY, x2, midY, x2, y2);
+  ctx.stroke(); ctx.restore();
+}
+
+/* ---------- ISO valve symbol ----------
+   Drawn in a local frame: the rest box is centred on (0,0), working ports on top,
+   supply and exhaust ports underneath. `layout` gives each port's x offset.
+   `spoolPosition` slides the boxes so the active box sits over the ports. */
+const LAYOUT_5_PORT = {boxWidth: 48, top: {'4': -12, '2': 12}, bottom: {'5': -16, '1': 0, '3': 16}};
+const LAYOUT_3_PORT = {boxWidth: 40, top: {'2': -10}, bottom: {'1': -10, '3': 10}};
+
+function drawValve(originX, originY, rotation, boxes, spoolPosition, layout, actuators, portColor, coilHitList) {
+  ctx.save(); ctx.translate(originX, originY); ctx.rotate(rotation); ctx.lineWidth = 1.5;
+  const W = layout.boxWidth, H = 18, boxCount = boxes.length, activeBox = Math.round(spoolPosition);
+  const slide = (1 - spoolPosition) * W;
+  const portX = port => port in layout.top ? layout.top[port] : layout.bottom[port];
+  const portSide = port => port in layout.top ? -1 : 1;   // -1 = top, +1 = bottom
+  const allPorts = Object.keys(layout.top).concat(Object.keys(layout.bottom));
+
+  // Port stubs, coloured by pressure.
+  for (const port of allPorts) {
+    ctx.strokeStyle = portColor(port); ctx.lineWidth = 2;
+    line(portX(port), portSide(port) * H, portX(port), portSide(port) * (H + 14));
+  }
+  ctx.lineWidth = 1.5;
+
+  boxes.forEach((connections, k) => {
+    const boxLeft = -W / 2 + (k - 1) * W + slide;
+    ctx.fillStyle = k === activeBox ? COLOR.zone : COLOR.fill;
+    ctx.fillRect(boxLeft, -H, W, 2 * H);
+    ctx.strokeStyle = COLOR.sym; ctx.strokeRect(boxLeft, -H, W, 2 * H);
+    const connectedPorts = new Set();
+    for (const [a, b] of connections) {
+      connectedPorts.add(a); connectedPorts.add(b);
+      // Arrows point from supply, or toward an exhaust.
+      let fromPort = a, toPort = b;
+      if (b === '1') { fromPort = b; toPort = a; }
+      else if (a !== '1' && (a === '3' || a === '5')) { fromPort = b; toPort = a; }
+      const color = k === activeBox ? portColor(fromPort) : COLOR.sym;
+      ctx.strokeStyle = color; ctx.fillStyle = color;
+      const inset = H - 3;
+      arrow(boxLeft + W / 2 + portX(fromPort), portSide(fromPort) * inset, boxLeft + W / 2 + portX(toPort), portSide(toPort) * inset);
+    }
+    // Blocked ports get a T mark.
+    ctx.strokeStyle = COLOR.sym;
+    for (const port of allPorts) if (!connectedPorts.has(port)) {
+      const x = boxLeft + W / 2 + portX(port), side = portSide(port);
+      line(x, side * H, x, side * (H - 7)); line(x - 4, side * (H - 7), x + 4, side * (H - 7));
+    }
+  });
+  const leftEdge = -W / 2 - W + slide, rightEdge = -W / 2 + (boxCount - 1) * W + slide;
+  drawActuator(actuators.left, leftEdge, -1, coilHitList, '14', originX, originY, rotation);
+  drawActuator(actuators.right, rightEdge, 1, coilHitList, '12', originX, originY, rotation);
+  ctx.restore();
+}
+
+/* Solenoid, spring or lever at one end of a valve. Records where solenoids and
+   levers are on screen so they can be clicked. direction -1 = left end, +1 = right. */
+function drawActuator(actuator, edgeX, direction, coilHitList, coilName, originX, originY, rotation) {
+  if (!actuator) return;
+  let x = edgeX;
+  const onColor = actuator.on ? COLOR.acc : COLOR.sym;
+  ctx.strokeStyle = COLOR.sym; ctx.fillStyle = COLOR.fill;
+  if (actuator.spring) { const width = actuator.type === 'none' ? 22 : 11; springZigzag(x, x + direction * width); x += direction * width; }
+  ctx.strokeStyle = onColor;
+  // Convert a point in the valve's local frame to drawing coordinates (for click targets).
+  const toWorld = (lx, ly) => {
+    const c = Math.cos(rotation), s = Math.sin(rotation);
+    return {x: originX + lx * c - ly * s, y: originY + lx * s + ly * c};
+  };
+  if (actuator.type === 'solenoid') {
+    const boxX = Math.min(x + direction * 2, x + direction * 14);
+    ctx.fillStyle = actuator.on ? COLOR.acc : COLOR.fill;
+    ctx.fillRect(boxX, -9, 12, 18); ctx.strokeRect(boxX, -9, 12, 18);
+    ctx.strokeStyle = actuator.on ? COLOR.fill : onColor; line(boxX, 9, boxX + 12, -9);
+    ctx.save(); ctx.translate(boxX + 6, -13); ctx.rotate(-rotation);
+    label('Y' + coilName, 0, 0, {align: 'center', font: '600 10px Inter,sans-serif', color: actuator.on ? COLOR.acc : COLOR.mut});
+    ctx.restore();
+    if (coilHitList) coilHitList.push(Object.assign({coil: coilName}, toWorld(boxX + 6, 0)));
+  } else if (actuator.type === 'lever') {
+    line(x, 0, x + direction * 8, 0); line(x + direction * 8, 0, x + direction * 16, -12);
+    circle(x + direction * 16, -12, 2); line(x + direction * 3, 6, x + direction * 3, -6);
+    if (coilHitList) coilHitList.push(Object.assign({coil: coilName}, toWorld(x + direction * 10, -4)));
+  }
+}
+
+/* ---------- Cylinder drawing ----------
+   Drawn from the cap-end pivot along angle `angle`, `scale` pixels per mm.
+   Returns where its ports and rod end are, for hoses and mechanisms. */
+function drawCylinder(capX, capY, angle, scale, station, st, singleActing) {
+  const strokeMm = station.strokeMm, pistonMm = st.pistonPos * 1000;
+  const halfBody = Math.max(7, (station.boreMm / 2 + 4) * scale * 0.9);
+  const halfRod = Math.max(2.5, rodDiameterMm(station) / 2 * scale * 0.9);
+  const bodyStart = 8 * scale, bodyEnd = (strokeMm + 48) * scale;
+  const pistonStart = (20 + pistonMm) * scale, pistonEnd = (28 + pistonMm) * scale;
+  const rodEnd = (strokeMm + 70 + pistonMm) * scale;
+  ctx.save(); ctx.translate(capX, capY); ctx.rotate(angle); ctx.lineWidth = 1.5;
+  // Chambers tinted by their pressure.
+  const capGauge = gaugeBar(st.nodeCapEnd), rodGauge = singleActing ? 0 : gaugeBar(st.nodeRodEnd);
+  ctx.globalAlpha = 0.35;
+  ctx.fillStyle = pressureColor(capGauge); ctx.fillRect(bodyStart, -halfBody, pistonStart - bodyStart, 2 * halfBody);
+  if (!singleActing) { ctx.fillStyle = pressureColor(rodGauge); ctx.fillRect(pistonEnd, -halfBody, bodyEnd - pistonEnd, 2 * halfBody); }
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = COLOR.sym; ctx.strokeRect(bodyStart, -halfBody, bodyEnd - bodyStart, 2 * halfBody);
+  ctx.fillStyle = COLOR.fill; ctx.fillRect(pistonEnd, -halfRod, rodEnd - pistonEnd, 2 * halfRod); ctx.strokeRect(pistonEnd, -halfRod, rodEnd - pistonEnd, 2 * halfRod);
+  ctx.fillStyle = COLOR.sym; ctx.fillRect(pistonStart, -halfBody + 1, pistonEnd - pistonStart, 2 * halfBody - 2);
+  // Cushion spears on both sides of the piston.
+  if (!singleActing && station.cushionLengthMm > 0) {
+    const spear = Math.min(station.cushionLengthMm, strokeMm / 2) * scale;
+    ctx.fillStyle = COLOR.mut;
+    ctx.fillRect(pistonStart - spear * 0.6, -halfBody * 0.35, spear * 0.6, halfBody * 0.7);
+    ctx.fillRect(pistonEnd, -halfRod - 1.5, spear * 0.6, 2 * halfRod + 3);
+  }
+  // Return spring for a single-acting cylinder.
+  if (singleActing) {
+    ctx.strokeStyle = COLOR.mut; ctx.beginPath();
+    const coils = 8, from = pistonEnd, to = bodyEnd;
+    ctx.moveTo(from, -halfBody + 2);
+    for (let i = 1; i <= coils; i++) ctx.lineTo(from + (to - from) * i / coils, i % 2 ? halfBody - 2 : -halfBody + 2);
+    ctx.stroke();
+  }
+  // Clevis eyes at both ends.
+  ctx.strokeStyle = COLOR.sym; ctx.fillStyle = COLOR.fill;
+  circle(0, 0, 4, true); line(4, 0, bodyStart, 0); circle(rodEnd, 0, 4, true);
+  ctx.restore();
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const toWorld = (along, across) => [capX + along * c - across * s, capY + along * s + across * c];
+  return {portA: toWorld(16 * scale, halfBody), portB: toWorld((strokeMm + 40) * scale, halfBody), rodEnd: toWorld(rodEnd, 0), halfBody};
+}
+
+/* ---------- The whole scene ---------- */
+
+const stationColumnX = index => BANK_LEFT_X + index * COLUMN_WIDTH;
+
+function drawScene() {
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  if (!width || !height) return;
+  if (canvas.width !== Math.round(width * pixelRatio) || canvas.height !== Math.round(height * pixelRatio)) {
+    canvas.width = Math.round(width * pixelRatio); canvas.height = Math.round(height * pixelRatio);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(pixelRatio * view.scale, 0, 0, pixelRatio * view.scale, -view.x * view.scale * pixelRatio, -view.y * view.scale * pixelRatio);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const count = settings.stations.length, bankRightX = stationColumnX(count);
+  if (selectedStation != null && selectedStation >= 0 && selectedStation < count) {
+    ctx.fillStyle = COLOR.zone; ctx.fillRect(stationColumnX(selectedStation) + 3, 40, COLUMN_WIDTH - 6, 525);
+  }
+  drawAirPrep();
+  // Manifold block with the three shared galleries: P (1), R (3), S (5).
+  ctx.lineWidth = 1.5; ctx.fillStyle = COLOR.fill; ctx.strokeStyle = COLOR.sym;
+  ctx.fillRect(BANK_LEFT_X, 548, bankRightX - BANK_LEFT_X + 12, 66); ctx.strokeRect(BANK_LEFT_X, 548, bankRightX - BANK_LEFT_X + 12, 66);
+  for (let i = 1; i < count; i++) { ctx.strokeStyle = COLOR.line; line(stationColumnX(i), 550, stationColumnX(i), 612); }
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = pressureColor(gaugeBar(NODE.MANIFOLD)); line(BANK_LEFT_X - 44, 575, bankRightX, 575);
+  ctx.strokeStyle = pressureColor(gaugeBar(NODE.EXHAUST_3)); line(BANK_LEFT_X - 30, 593, bankRightX, 593);
+  ctx.strokeStyle = pressureColor(gaugeBar(NODE.EXHAUST_5)); line(BANK_LEFT_X - 16, 605, bankRightX, 605);
+  label('P (1)', bankRightX + 16, 578); label('R (3)', bankRightX + 16, 596); label('S (5)', bankRightX + 16, 608);
+  label('Valve bank, common manifold', BANK_LEFT_X + 4, 630, {font: '600 12px Inter,sans-serif', color: COLOR.mut});
+  settings.stations.forEach((s, i) => drawStation(s, i));
+}
+
+/* Animated state of the shutoff lever (0 = open, 1 = closed) and its click target. */
+const shutoffDrawing = {position: 0, hit: null};
+
+/* Supply, filter, regulator with gauge, the manual 3/2 shutoff and the bank end plate. */
+function drawAirPrep() {
+  const y = 575;
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = pressureColor(gaugeBar(NODE.SUPPLY)); line(53, y, 88, y);
+  ctx.strokeStyle = pressureColor(gaugeBar(NODE.FILTER_OUT)); line(116, y, 158, y);
+  ctx.strokeStyle = pressureColor(gaugeBar(NODE.REGULATOR_OUT)); line(190, y, 262, y);
+  ctx.strokeStyle = pressureColor(gaugeBar(NODE.MANIFOLD)); line(302, y, BANK_LEFT_X - 44, y);
+  ctx.lineWidth = 1.5; ctx.strokeStyle = COLOR.sym; ctx.fillStyle = COLOR.fill;
+
+  // Pressure source: circle with a hollow triangle.
+  circle(40, y, 13, true);
+  ctx.beginPath(); ctx.moveTo(40, y - 7); ctx.lineTo(46, y + 4); ctx.lineTo(34, y + 4); ctx.closePath(); ctx.stroke();
+  label('Supply', 40, y + 30, {align: 'center'}); label(settings.supplyLineBar + ' bar', 40, y + 43, {align: 'center', color: COLOR.ink});
+
+  // Dash-dot outline around the filter-regulator unit.
+  ctx.save(); ctx.setLineDash([7, 3, 2, 3]); ctx.strokeStyle = COLOR.mut; ctx.strokeRect(80, 500, 152, 108); ctx.restore();
+  label('Air prep: filter + regulator', 84, 620, {font: '600 11px Inter,sans-serif'});
+
+  // Filter: diamond with a dashed element and a manual drain.
+  ctx.strokeStyle = COLOR.sym; ctx.fillStyle = COLOR.fill;
+  polyline([[88, y], [102, y - 14], [116, y], [102, y + 14]], true);
+  ctx.save(); ctx.setLineDash([3, 3]); line(102, y - 14, 102, y + 14); ctx.restore();
+  line(102, y + 14, 102, y + 20); polyline([[98, y + 20], [106, y + 20], [102, y + 26]], true);
+  label('Filter', 102, y - 20, {align: 'center'});
+
+  // Regulator: square with arrow, adjustable spring on top, pilot line from its outlet.
+  ctx.fillRect(160, y - 15, 30, 30); ctx.strokeRect(160, y - 15, 30, 30);
+  ctx.fillStyle = COLOR.sym; arrow(170, y + 11, 170, y - 11); ctx.strokeStyle = COLOR.sym;
+  ctx.save(); ctx.translate(175, y - 15); ctx.rotate(-PI / 2); springZigzag(0, 16, 6); ctx.restore();
+  arrow(166, y - 20, 184, y - 36);
+  ctx.save(); ctx.setLineDash([3, 3]); polyline([[198, y], [198, y + 22], [175, y + 22], [175, y + 15]]); ctx.restore();
+  label('Regulator', 175, y + 38, {align: 'center'});
+
+  // Pressure gauge with a moving needle (0-10 bar).
+  const regulated = gaugeBar(NODE.REGULATOR_OUT);
+  ctx.lineWidth = 2.4; ctx.strokeStyle = pressureColor(regulated); line(214, y, 214, 538);
+  ctx.lineWidth = 1.5; ctx.strokeStyle = COLOR.sym; ctx.fillStyle = COLOR.fill; circle(214, 524, 14, true);
+  const needleAngle = -PI * 1.25 + clamp(regulated / 10, 0, 1) * PI * 1.5;
+  ctx.strokeStyle = COLOR.acc; line(214, 524, 214 + 11 * Math.cos(needleAngle), 524 + 11 * Math.sin(needleAngle));
+  label(regulated.toFixed(1) + ' bar', 232, 522, {font: '600 12px Inter,sans-serif', color: COLOR.ink}); label('gauge', 232, 535);
+
+  // Manual 3/2 shutoff, drawn turned 90° so it sits in the supply line.
+  shutoffDrawing.position += ((settings.shutoffOpen ? 0 : 1) - shutoffDrawing.position) * 0.25;
+  const shutoffPortColor = port => port === '1' ? pressureColor(gaugeBar(NODE.REGULATOR_OUT)) : port === '2' ? pressureColor(gaugeBar(NODE.MANIFOLD)) : COLOR.sym;
+  const hits = [];
+  drawValve(282, y + 10, PI / 2, [[['1', '2']], [['2', '3']]], shutoffDrawing.position, LAYOUT_3_PORT,
+    {left: {type: 'lever', spring: false, on: settings.shutoffOpen}, right: {type: 'none', spring: true}}, shutoffPortColor, hits);
+  shutoffDrawing.hit = hits[0];
+  ctx.strokeStyle = COLOR.sym; ctx.fillStyle = COLOR.fill; polyline([[252, y + 20], [244, y + 15], [244, y + 25]], true);  // exhaust triangle
+  label('Shutoff 3/2', 282, y + 58, {align: 'center'});
+  label(settings.shutoffOpen ? 'open' : 'closed, venting', 282, y + 71,
+    {align: 'center', color: settings.shutoffOpen ? COLOR.ok : COLOR.acc, font: '600 11px Inter,sans-serif'});
+
+  // Bank end plate: inlet port 1, exhaust ports 3 and 5 with silencers.
+  ctx.fillStyle = COLOR.fill; ctx.strokeStyle = COLOR.sym;
+  ctx.fillRect(BANK_LEFT_X - 46, 548, 46, 66); ctx.strokeRect(BANK_LEFT_X - 46, 548, 46, 66);
+  label('1', BANK_LEFT_X - 50, 570, {align: 'right'});
+  for (const [x, node, name] of [[BANK_LEFT_X - 30, NODE.EXHAUST_3, '3'], [BANK_LEFT_X - 16, NODE.EXHAUST_5, '5']]) {
+    ctx.lineWidth = 2.4; ctx.strokeStyle = pressureColor(gaugeBar(node));
+    line(x, 593 + (node === NODE.EXHAUST_5 ? 12 : 0), x, 628);
+    ctx.lineWidth = 1.5; ctx.strokeStyle = COLOR.sym; ctx.fillStyle = COLOR.fill;
+    ctx.fillRect(x - 5, 628, 10, 14); ctx.strokeRect(x - 5, 628, 10, 14);
+    line(x - 5, 633, x + 5, 633); line(x - 5, 637, x + 5, 637);
+    label(name, x, 656, {align: 'center'});
+  }
+  label('silencers', BANK_LEFT_X - 23, 668, {align: 'center'});
+}
+
+/* Which actuators a valve type has, and whether each coil is on. */
+function actuatorsFor(station) {
+  const on14 = coilIsOn(station, '14'), on12 = coilIsOn(station, '12');
+  switch (station.valveType) {
+    case '52b': return {left: {type: 'solenoid', on: on14}, right: {type: 'solenoid', on: on12}};
+    case '53c': case '53e': case '53p':
+      return {left: {type: 'solenoid', spring: true, on: on14}, right: {type: 'solenoid', spring: true, on: on12}};
+    default: return {left: {type: 'solenoid', on: on14}, right: {type: 'none', spring: true}};
+  }
+}
+
+/* One-way flow control symbol (needle + check in a dashed box) with its % setting.
+   labelSide -1 puts the % on the left. */
+function drawFlowControl(x, y, percent, lineColor, labelSide) {
+  ctx.save(); ctx.translate(x, y);
+  ctx.strokeStyle = lineColor; ctx.lineWidth = 2.2; line(0, -18, 0, -12); line(0, 12, 0, 18);
+  ctx.lineWidth = 1.3;
+  line(-6, -12, 6, -12); line(-6, 12, 6, 12);
+  ctx.strokeStyle = COLOR.sym; line(-6, -12, -6, 12);
+  ctx.beginPath(); ctx.moveTo(-10, -6); ctx.quadraticCurveTo(-7, 0, -10, 6); ctx.moveTo(-2, -6); ctx.quadraticCurveTo(-5, 0, -2, 6); ctx.stroke();  // throttle
+  ctx.fillStyle = COLOR.sym; arrow(-13, 8, 1, -8);                                                                                              // adjustable
+  line(6, -12, 6, -1); line(6, 8, 2, 1); line(6, 8, 10, 1); circle(6, -2, 3); line(6, 8, 6, 12);                                               // check valve
+  ctx.save(); ctx.setLineDash([2, 2]); ctx.strokeStyle = COLOR.mut; ctx.strokeRect(-14, -14, 28, 28); ctx.restore();
+  ctx.restore();
+  label(Math.round(percent) + '%', x + (labelSide < 0 ? -17 : 17), y + 4,
+    {align: labelSide < 0 ? 'right' : 'left', color: COLOR.ink, font: '600 11px Inter,sans-serif'});
+}
+/* Pilot-operated check valve: ball lifts (green) when piloted open. pilotSide points the dashed pilot line. */
+function drawPilotCheck(x, y, isOpen, lineColor, pilotSide) {
+  ctx.save(); ctx.translate(x, y);
+  ctx.strokeStyle = lineColor; ctx.lineWidth = 2.2; line(0, -14, 0, -9); line(0, 9, 0, 14);
+  ctx.lineWidth = 1.3; ctx.strokeStyle = COLOR.sym; ctx.fillStyle = COLOR.fill;
+  ctx.strokeRect(-9, -9, 18, 18);
+  const ballY = isOpen ? -5 : -1;
+  line(0, 4, -4, -1); line(0, 4, 4, -1);
+  ctx.fillStyle = isOpen ? COLOR.ok : COLOR.fill; circle(0, ballY, 3, true);
+  ctx.save(); ctx.setLineDash([3, 2]); ctx.strokeStyle = COLOR.mut; line(9 * pilotSide, 0, 16 * pilotSide, 0); ctx.restore();
+  ctx.restore();
+}
+
+/* One station column: header, valve symbol, flow controls, checks, and its mechanism. */
+function drawStation(station, index) {
+  const st = stateOf(station), columnLeft = stationColumnX(index), centreX = columnLeft + COLUMN_WIDTH / 2;
+  label((index + 1) + ' · ' + VALVE_SHORT_NAME[station.valveType], columnLeft + 10, 60,
+    {font: '600 13px "Space Grotesk",Inter,sans-serif', color: COLOR.ink});
+  label(DRIVES_NAME[station.drives] + (hasCylinder(station) ? '  Ø' + station.boreMm + '×' + station.strokeMm : ''), columnLeft + 10, 76);
+  // Red warning triangle and outline when this station has an active alarm.
+  if (stationsInAlarm.has(station.id)) {
+    const bx = columnLeft + COLUMN_WIDTH - 24;
+    ctx.fillStyle = '#dc2626'; ctx.beginPath(); ctx.moveTo(bx, 44); ctx.lineTo(bx + 11, 64); ctx.lineTo(bx - 11, 64); ctx.closePath(); ctx.fill();
+    label('!', bx, 62, {align: 'center', color: '#fff', font: '700 13px Inter,sans-serif'});
+    ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 2; ctx.strokeRect(columnLeft + 4, 40, COLUMN_WIDTH - 8, 580); ctx.lineWidth = 1.5;
+  }
+
+  // Valve symbol on the manifold.
+  const layout = isFivePort(station) ? LAYOUT_5_PORT : LAYOUT_3_PORT, coilHits = [];
+  const portColor = port => pressureColor(gaugeBar(nodeForPort(st, port)));
+  drawValve(centreX, 490, 0, valveBoxes(station.valveType), st.spoolPosition, layout, actuatorsFor(station), portColor, coilHits);
+  st.coilHits = coilHits;
+  // Ports 1, 3, 5 drop into the shared galleries.
+  ctx.lineWidth = 2;
+  for (const port of Object.keys(layout.bottom)) {
+    const x = centreX + layout.bottom[port], galleryY = port === '1' ? 575 : port === '3' ? 593 : 605;
+    ctx.strokeStyle = portColor(port); line(x, 522, x, galleryY);
+    ctx.fillStyle = portColor(port); ctx.beginPath(); ctx.arc(x, galleryY, 2.5, 0, 7); ctx.fill();
+  }
+  for (const port of Object.keys(layout.top)) label(port, centreX + layout.top[port] + 4, 466, {font: '9px Inter,sans-serif'});
+
+  if (station.drives === 'nozzle') { drawNozzles(station, st, centreX, columnLeft); return; }
+
+  // Working lines up from ports 4 and 2, through the flow controls (and checks).
+  let hoseStarts = [];
+  if (isFivePort(station)) {
+    const colorA = pressureColor(gaugeBar(st.nodePort4)), colorB = pressureColor(gaugeBar(st.nodePort2));
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = colorA; polyline([[centreX - 12, 458], [centreX - 12, 450], [centreX - 45, 450], [centreX - 45, 446]]);
+    ctx.strokeStyle = colorB; polyline([[centreX + 12, 458], [centreX + 12, 450], [centreX + 45, 450], [centreX + 45, 446]]);
+    drawFlowControl(centreX - 45, 428, station.retractSpeedPct, colorA, -1);
+    drawFlowControl(centreX + 45, 428, station.extendSpeedPct, colorB, 1);
+    let hoseY = 410;
+    if (station.pilotCheckValves) {
+      ctx.strokeStyle = colorA; line(centreX - 45, 410, centreX - 45, 402);
+      ctx.strokeStyle = colorB; line(centreX + 45, 410, centreX + 45, 402);
+      drawPilotCheck(centreX - 45, 388, st.checkAOpen || nodePressure[st.nodePort4] > nodePressure[st.nodeCapEnd] + 0.02, colorA, 1);
+      drawPilotCheck(centreX + 45, 388, st.checkBOpen || nodePressure[st.nodePort2] > nodePressure[st.nodeRodEnd] + 0.02, colorB, -1);
+      // Dashed pilot lines cross over: each check is opened by the other line.
+      ctx.save(); ctx.setLineDash([3, 2]); ctx.strokeStyle = COLOR.mut; ctx.lineWidth = 1;
+      polyline([[centreX - 29, 388], [centreX - 8, 388], [centreX - 8, 446], [centreX + 45, 446]]);
+      polyline([[centreX + 29, 388], [centreX + 8, 388], [centreX + 8, 452], [centreX - 45, 452]]);
+      ctx.restore();
+      hoseY = 374;
+    }
+    hoseStarts = [[centreX - 45, hoseY, colorA], [centreX + 45, hoseY, colorB]];
+  } else {
+    const colorA = pressureColor(gaugeBar(st.nodePort2));
+    ctx.lineWidth = 2.2; ctx.strokeStyle = colorA;
+    polyline([[centreX - 10, 458], [centreX - 10, 450], [centreX - 45, 450], [centreX - 45, 446]]);
+    drawFlowControl(centreX - 45, 428, station.extendSpeedPct, colorA, 1);
+    hoseStarts = [[centreX - 45, 410, colorA]];
+  }
+  ctx.lineWidth = 1.5;
+  let cylinder;
+  if (station.drives === 'lever' || station.drives === 'butterfly') cylinder = drawLeverMechanism(station, st, columnLeft, centreX);
+  else if (station.drives === 'lift' || station.drives === 'plain' || station.drives === 'sa') cylinder = drawLift(station, st, columnLeft, centreX);
+  else if (station.drives === 'clamp') cylinder = drawClamp(station, st, columnLeft, centreX);
+  else if (station.drives === 'gate') cylinder = drawGate(station, st, columnLeft, centreX);
+  if (cylinder) {
+    hose(hoseStarts[0][0], hoseStarts[0][1], cylinder.portA[0], cylinder.portA[1], hoseStarts[0][2]);
+    if (hoseStarts[1]) hose(hoseStarts[1][0], hoseStarts[1][1], cylinder.portB[0], cylinder.portB[1], hoseStarts[1][2]);
+  }
+}
+
+/* Clevis-mounted cylinder driving a lever (with a load), or a butterfly valve disc on the lever pivot. */
+function drawLeverMechanism(station, st, columnLeft, centreX) {
+  const geo = leverGeometry(station), strokeMm = station.strokeMm;
+  const scale = Math.min(1.3, 265 / (2.6 * strokeMm + 90));       // pixels per mm, fits the column
+  const angle = st.leverAngle;
+  const radiusMm = geo.radius * 1000, capPivotXmm = geo.capPivotX * 1000, capPivotYmm = geo.capPivotY * 1000;
+  const pivotY = 360 + capPivotYmm * scale, pivotX = columnLeft + 40;
+  const toScreen = (xmm, ymm) => [pivotX + xmm * scale, pivotY - ymm * scale];   // y up in mm, y down on screen
+  const capPivot = toScreen(capPivotXmm, capPivotYmm);
+  const leverPin = toScreen(radiusMm * Math.cos(angle), radiusMm * Math.sin(angle));
+  if (station.drives === 'butterfly') {
+    // Product pipe through the lever pivot, with flanges, product dots and the disc.
+    const halfPipe = Math.max(13, 0.42 * radiusMm * scale), pipeLeft = columnLeft + 8, pipeRight = columnLeft + COLUMN_WIDTH - 8;
+    ctx.fillStyle = COLOR.zone; ctx.fillRect(pipeLeft, pivotY - halfPipe, pipeRight - pipeLeft, 2 * halfPipe);
+    ctx.strokeStyle = COLOR.sym; line(pipeLeft, pivotY - halfPipe, pipeRight, pivotY - halfPipe); line(pipeLeft, pivotY + halfPipe, pipeRight, pivotY + halfPipe);
+    for (const flangeX of [pivotX - halfPipe - 8, pivotX + halfPipe + 8]) {
+      ctx.fillStyle = COLOR.fill; ctx.fillRect(flangeX - 3, pivotY - halfPipe - 5, 6, 2 * halfPipe + 10); ctx.strokeRect(flangeX - 3, pivotY - halfPipe - 5, 6, 2 * halfPipe + 10);
+    }
+    ctx.fillStyle = COLOR.prod;
+    for (const dot of st.productDots) { ctx.beginPath(); ctx.arc(dot.x, pivotY + dot.y * halfPipe * 0.8, 2.2, 0, 7); ctx.fill(); }
+    const discAngle = PI / 2 * (1 - st.valveOpening);   // 90° = across the pipe (closed), 0° = in line (open)
+    ctx.strokeStyle = COLOR.sym; ctx.lineWidth = 4;
+    line(pivotX - Math.cos(discAngle) * (halfPipe - 2), pivotY - Math.sin(discAngle) * (halfPipe - 2), pivotX + Math.cos(discAngle) * (halfPipe - 2), pivotY + Math.sin(discAngle) * (halfPipe - 2));
+    ctx.lineWidth = 1.5;
+    label('Product line', pipeLeft + 2, pivotY - halfPipe - 8);
+    label(Math.round(st.valveOpening * 100) + '% open', pipeRight - 2, pivotY - halfPipe - 8,
+      {align: 'right', color: st.valveOpening > 0.05 ? COLOR.prod : COLOR.mut, font: '600 11px Inter,sans-serif'});
+  }
+  const cylinder = drawCylinder(capPivot[0], capPivot[1], Math.atan2(leverPin[1] - capPivot[1], leverPin[0] - capPivot[0]), scale, station, st, false);
+  groundSymbol(capPivot[0], capPivot[1] + 8); ctx.strokeStyle = COLOR.sym; line(capPivot[0], capPivot[1] + 4, capPivot[0], capPivot[1] + 8);
+  // Lever arm (orange crank for the butterfly).
+  const armLengthMm = (station.drives === 'lever' ? 2.2 : 1) * radiusMm, armTip = toScreen(armLengthMm * Math.cos(angle), armLengthMm * Math.sin(angle));
+  ctx.strokeStyle = station.drives === 'lever' ? COLOR.sym : COLOR.acc; ctx.lineWidth = 6; line(pivotX, pivotY, armTip[0], armTip[1]); ctx.lineWidth = 1.5;
+  ctx.fillStyle = COLOR.fill; ctx.strokeStyle = COLOR.sym; circle(pivotX, pivotY, 5, true); circle(leverPin[0], leverPin[1], 3.5, true);
+  if (station.drives === 'lever') {
+    groundSymbol(pivotX, pivotY + 9); line(pivotX, pivotY + 5, pivotX, pivotY + 9);
+    const boxSize = 12 + Math.min(10, station.load * 1.5);
+    ctx.fillStyle = COLOR.cobt; ctx.fillRect(armTip[0] - boxSize / 2, armTip[1] - 2, boxSize, boxSize);
+    label(station.load + ' kg', armTip[0], armTip[1] + boxSize + 12, {align: 'center', color: COLOR.ink});
+    label('Lever ' + (angle * 180 / PI).toFixed(0) + '°', columnLeft + 10, 96, {color: COLOR.ink, font: '600 11px Inter,sans-serif'});
+  }
+  return cylinder;
+}
+/* Vertical cylinder lifting a guided load (also used for a plain cylinder on its own). */
+function drawLift(station, st, columnLeft, centreX) {
+  const strokeMm = station.strokeMm, scale = Math.min(1.4, 230 / (2 * strokeMm + 100));
+  const capY = 366, capX = centreX - 10, singleActing = !isFivePort(station);
+  const cylinder = drawCylinder(capX, capY, -PI / 2, scale, station, st, singleActing);
+  groundSymbol(capX, capY + 8); ctx.strokeStyle = COLOR.sym; line(capX, capY + 4, capX, capY + 8);
+  if (station.drives === 'lift') {
+    const rodTop = cylinder.rodEnd, boxSize = Math.min(40, 22 + station.load * 1.2);
+    ctx.strokeStyle = COLOR.line;   // guide rails
+    line(capX - boxSize / 2 - 6, rodTop[1] - boxSize - 6, capX - boxSize / 2 - 6, capY);
+    line(capX + boxSize / 2 + 6, rodTop[1] - boxSize - 6, capX + boxSize / 2 + 6, capY);
+    ctx.fillStyle = COLOR.cobt; ctx.fillRect(capX - boxSize / 2, rodTop[1] - boxSize - 4, boxSize, boxSize);
+    label(station.load + ' kg', capX, rodTop[1] - boxSize / 2, {align: 'center', color: '#fff', font: '600 11px Inter,sans-serif', baseline: 'middle'});
+    if (station.pilotCheckValves) {
+      const piloted = st.checkAOpen || st.checkBOpen;
+      label(piloted ? 'checks piloted open' : 'load held by checks', columnLeft + 10, 96, {color: piloted ? COLOR.mut : COLOR.ok, font: '600 11px Inter,sans-serif'});
+    }
+  }
+  return cylinder;
+}
+/* Single-acting clamp pushing down onto a part. */
+function drawClamp(station, st, columnLeft, centreX) {
+  const strokeMm = station.strokeMm, scale = Math.min(2, 170 / (2 * strokeMm + 110)), capY = 112, capX = centreX - 10;
+  ctx.strokeStyle = COLOR.sym; line(capX - 20, capY - 6, capX + 20, capY - 6);
+  for (let i = 0; i < 5; i++) line(capX - 20 + i * 10, capY - 6, capX - 16 + i * 10, capY - 11);   // fixed mounting
+  const cylinder = drawCylinder(capX, capY, PI / 2, scale, station, st, true), rodTip = cylinder.rodEnd;
+  ctx.fillStyle = COLOR.sym; ctx.fillRect(capX - 16, rodTip[1] + 3, 32, 7);   // clamp pad
+  const partTop = capY + (strokeMm + 70 + strokeMm) * scale + 10;
+  ctx.fillStyle = COLOR.prod; ctx.fillRect(capX - 24, partTop, 48, 22);
+  ctx.strokeStyle = COLOR.sym; line(columnLeft + 20, partTop + 22, columnLeft + COLUMN_WIDTH - 20, partTop + 22);
+  const g = cylinderGeometry(station), touching = st.pistonPos >= g.stroke - 0.0004;
+  label(touching ? 'Clamped, ' + Math.max(0, st.pressureForce + 0.4 * GRAVITY).toFixed(0) + ' N' : 'Open', columnLeft + 10, 96,
+    {color: touching ? COLOR.ok : COLOR.mut, font: '600 11px Inter,sans-serif'});
+  return cylinder;
+}
+/* Single-acting stop gate rising through a conveyor to hold parts. */
+function drawGate(station, st, columnLeft, centreX) {
+  const strokeMm = station.strokeMm, scale = Math.min(2, 140 / (2 * strokeMm + 100)), capY = 366, capX = centreX + 40;
+  const cylinder = drawCylinder(capX, capY, -PI / 2, scale, station, st, true);
+  groundSymbol(capX, capY + 8);
+  const beltY = capY - (strokeMm + 70 + 0.15 * strokeMm) * scale;
+  ctx.fillStyle = COLOR.zone; ctx.fillRect(columnLeft + 10, beltY, COLUMN_WIDTH - 20, 9);
+  ctx.strokeStyle = COLOR.sym; ctx.strokeRect(columnLeft + 10, beltY, COLUMN_WIDTH - 20, 9);
+  for (const partX of st.particles) { ctx.fillStyle = COLOR.prod; ctx.fillRect(partX, beltY - 20, 24, 20); }
+  const blocking = cylinder.rodEnd[1] < beltY - 6;
+  label(blocking ? 'Gate up, parts held' : 'Gate down, parts pass', columnLeft + 10, 96,
+    {color: blocking ? COLOR.acc : COLOR.ok, font: '600 11px Inter,sans-serif'});
+  st.gateX = capX; st.gateBlocking = blocking;
+  return cylinder;
+}
+/* Blow-off pipe with nozzles and animated air. `load` is the number of nozzles. */
+function drawNozzles(station, st, centreX, columnLeft) {
+  const lineColor = pressureColor(gaugeBar(st.nodePort2)), pipeY = 170;
+  ctx.lineWidth = 2.4; ctx.strokeStyle = lineColor;
+  polyline([[centreX - 10, 458], [centreX - 10, 440], [columnLeft + 20, 440], [columnLeft + 20, pipeY], [centreX - 70, pipeY]]);
+  ctx.lineWidth = 5; line(centreX - 70, pipeY, centreX + 80, pipeY);
+  const nozzleCount = Math.max(1, Math.round(station.load));
+  ctx.lineWidth = 1.5; ctx.strokeStyle = COLOR.sym; ctx.fillStyle = COLOR.fill;
+  for (let j = 0; j < nozzleCount; j++) {
+    const x = centreX - 50 + j * (130 / Math.max(1, nozzleCount - 1 || 1));
+    ctx.beginPath(); ctx.moveTo(x - 5, pipeY + 3); ctx.lineTo(x + 5, pipeY + 3); ctx.lineTo(x + 2, pipeY + 16); ctx.lineTo(x - 2, pipeY + 16); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  ctx.fillStyle = COLOR.cobt;
+  for (const puff of st.particles) { ctx.globalAlpha = clamp(puff.life, 0, 1) * 0.8; ctx.beginPath(); ctx.arc(puff.x, puff.y, 1.8, 0, 7); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = COLOR.prod; ctx.fillRect(centreX - 60, 300, 140, 24);   // part being blown off
+  label((st.nozzleFlow * 60).toFixed(0) + ' L/min', columnLeft + 10, 96, {color: st.nozzleFlow > 0.01 ? COLOR.cobt : COLOR.mut, font: '600 11px Inter,sans-serif'});
+  label(nozzleCount + ' nozzle' + (nozzleCount > 1 ? 's' : ''), columnLeft + 10, 110);
+}
+/* x position of nozzle j, matching drawNozzles. */
+function nozzleX(station, centreX, j) {
+  const count = Math.max(1, Math.round(station.load));
+  return count === 1 ? centreX - 50 + 65 : centreX - 50 + j * (130 / (count - 1));
+}
+
+/* ---------- 7. Particles and conveyor (animation only, no physics) ---------- */
+
+function animateParticles(dt) {
+  settings.stations.forEach((station, i) => {
+    const st = stateOf(station), centreX = stationColumnX(i) + COLUMN_WIDTH / 2, columnLeft = stationColumnX(i);
+    if (station.drives === 'nozzle') {
+      // Puffs of air from each nozzle; more and faster with more flow and pressure.
+      const count = Math.max(1, Math.round(station.load)), puffsPerSecond = st.nozzleFlow * 60 * count * 1.2;
+      const jetSpeed = 60 + Math.sqrt(Math.max(0, gaugeBar(st.nodePort2))) * 90;
+      st.emitAccumulator = (st.emitAccumulator || 0) + puffsPerSecond * dt;
+      while (st.emitAccumulator > 1 && st.particles.length < 400) {
+        st.emitAccumulator--;
+        const j = Math.floor(Math.random() * count);
+        st.particles.push({x: nozzleX(station, centreX, j) + (Math.random() - 0.5) * 3, y: 188, vx: (Math.random() - 0.5) * 30, vy: jetSpeed * (0.8 + Math.random() * 0.4), life: 1});
+      }
+      for (const puff of st.particles) {
+        puff.x += puff.vx * dt; puff.y += puff.vy * dt; puff.vx *= 0.98;
+        if (puff.y > 296) { puff.vy = -Math.abs(puff.vy) * 0.25; puff.vx = (Math.random() - 0.5) * 140; puff.y = 296; }   // bounce off the part
+        puff.life -= dt * 1.6;
+      }
+      st.particles = st.particles.filter(puff => puff.life > 0);
+    }
+    if (station.drives === 'butterfly') {
+      // Product dots flow through the pipe faster as the valve opens.
+      const flowSpeed = st.valveOpening * st.valveOpening * 160;
+      st.emitAccumulator = (st.emitAccumulator || 0) + flowSpeed * dt * 0.35;
+      while (st.emitAccumulator > 1 && st.productDots.length < 120) { st.emitAccumulator--; st.productDots.push({x: columnLeft + 10, y: (Math.random() * 2 - 1)}); }
+      for (const dot of st.productDots) dot.x += flowSpeed * dt * (0.85 + 0.3 * Math.abs(dot.y - 1));
+      st.productDots = st.productDots.filter(dot => dot.x < columnLeft + COLUMN_WIDTH - 10);
+    }
+    if (station.drives === 'gate') {
+      // Parts ride the conveyor and queue up behind the gate when it is up.
+      const move = 45 * dt;
+      if (!st.particles.length) st.particles = [columnLeft + 12, columnLeft + 60, columnLeft + 108];
+      st.particles.sort((a, b) => b - a);
+      let limit = Infinity;
+      for (let j = 0; j < st.particles.length; j++) {
+        let partX = st.particles[j], maxX = limit;
+        if (st.gateBlocking && partX + 24 <= st.gateX - 3 + 0.5) maxX = Math.min(maxX, st.gateX - 3 - 24);
+        partX = Math.min(partX + move, maxX);
+        st.particles[j] = partX;
+        limit = partX - 28;   // keep a gap to the part in front
+      }
+      st.particles = st.particles.filter(partX => partX < columnLeft + COLUMN_WIDTH - 36);
+      if (st.particles.length < 4 && Math.min(...st.particles, 1e9) > columnLeft + 40) st.particles.push(columnLeft + 12);
+    }
+  });
+}
+
+/* ---------- 8. Live plots: position %, velocity m/s, air use L/min ---------- */
+
+function drawPlots() {
+  const width = plotCanvas.clientWidth, height = plotCanvas.clientHeight;
+  if (!width || !height) return;
+  if (plotCanvas.width !== Math.round(width * pixelRatio)) { plotCanvas.width = Math.round(width * pixelRatio); plotCanvas.height = Math.round(height * pixelRatio); }
+  const c = plotCtx;
+  c.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0); c.clearRect(0, 0, width, height);
+  const leftMargin = 52, rightMargin = 10, windowStart = Math.max(10, simTime) - 10;   // last 10 seconds
+  const timeToX = time => leftMargin + (time - windowStart) / 10 * (width - leftMargin - rightMargin);
+  const lanes = [
+    {name: 'Position', unit: '%', top: 14, bottom: height * 0.34, min: 0, max: 100},
+    {name: 'Velocity', unit: 'm/s', top: height * 0.34 + 18, bottom: height * 0.7, min: -1, max: 1},
+    {name: 'Air use', unit: 'L/min', top: height * 0.7 + 18, bottom: height - 18, min: 0, max: 100}];
+  // Auto-scale velocity and air lanes to what is in the window.
+  let maxVelocity = 0.2, maxAir = 50;
+  for (const sample of plotHistory) { for (const v of sample.velocity) maxVelocity = Math.max(maxVelocity, Math.abs(v)); maxAir = Math.max(maxAir, sample.airLpm); }
+  maxVelocity = Math.ceil(maxVelocity * 10) / 10;
+  lanes[1].min = -maxVelocity; lanes[1].max = maxVelocity; lanes[2].max = Math.ceil(maxAir / 50) * 50;
+  c.font = '11px Inter,sans-serif';
+  for (const lane of lanes) {
+    c.fillStyle = COLOR.zone; c.fillRect(leftMargin, lane.top, width - leftMargin - rightMargin, lane.bottom - lane.top);
+    c.fillStyle = COLOR.mut; c.textAlign = 'right';
+    c.fillText(formatAxis(lane.max), leftMargin - 6, lane.top + 9); c.fillText(formatAxis(lane.min), leftMargin - 6, lane.bottom);
+    c.textAlign = 'left'; c.fillStyle = COLOR.ink; c.font = '600 11px Inter,sans-serif';
+    c.fillText(lane.name + ' (' + lane.unit + ')', leftMargin + 6, lane.top + 12); c.font = '11px Inter,sans-serif';
+  }
+  // One grid line per second.
+  c.strokeStyle = COLOR.line; c.lineWidth = 1;
+  for (let sec = Math.ceil(windowStart); sec <= windowStart + 10; sec++) {
+    const x = timeToX(sec);
+    c.beginPath(); c.moveTo(x, 12); c.lineTo(x, height - 16); c.stroke();
+    c.fillStyle = COLOR.mut; c.textAlign = 'center'; c.fillText(sec + ' s', x, height - 3);
+  }
+  const zeroY = lanes[1].top + (lanes[1].bottom - lanes[1].top) / 2;
+  c.strokeStyle = COLOR.mut; c.beginPath(); c.moveTo(leftMargin, zeroY); c.lineTo(width - rightMargin, zeroY); c.stroke();
+  const colors = stationColors();
+  const valueToY = (lane, v) => lane.bottom - (clamp(v, lane.min, lane.max) - lane.min) / (lane.max - lane.min) * (lane.bottom - lane.top);
+  const cylinderIndexes = settings.stations.map((s, i) => i).filter(i => hasCylinder(settings.stations[i]));
+  c.lineWidth = 1.8;
+  for (const i of cylinderIndexes) {
+    const highlighted = selectedStation == null || selectedStation === i;
+    c.globalAlpha = highlighted ? 1 : 0.25; c.strokeStyle = colors[i % colors.length];
+    for (const [laneIndex, key, multiplier] of [[0, 'position', 100], [1, 'velocity', 1]]) {
+      c.beginPath(); let first = true;
+      for (const sample of plotHistory) {
+        if (sample.time < windowStart || sample[key][i] == null) continue;
+        const x = timeToX(sample.time), y = valueToY(lanes[laneIndex], sample[key][i] * multiplier);
+        first ? c.moveTo(x, y) : c.lineTo(x, y); first = false;
+      }
+      c.stroke();
+    }
+  }
+  c.globalAlpha = 1; c.strokeStyle = COLOR.cobt; c.beginPath();
+  let first = true;
+  for (const sample of plotHistory) {
+    if (sample.time < windowStart) continue;
+    const x = timeToX(sample.time), y = valueToY(lanes[2], sample.airLpm);
+    first ? c.moveTo(x, y) : c.lineTo(x, y); first = false;
+  }
+  c.stroke();
+  // Legend: station numbers in their plot colours.
+  let legendX = leftMargin + 90; c.font = '11px Inter,sans-serif'; c.textAlign = 'left';
+  for (const i of cylinderIndexes) {
+    c.fillStyle = colors[i % colors.length]; c.fillRect(legendX, 6, 10, 3);
+    c.fillStyle = COLOR.mut; c.fillText(String(i + 1), legendX + 13, 11); legendX += 30;
+  }
+}
+const formatAxis = v => Math.abs(v) < 10 && v % 1 ? v.toFixed(1) : String(Math.round(v));
+
+/* ---------- 9. Main loop ---------- */
+
+let lastFrameTime = performance.now();
+function frame(timestamp) {
+  const realSeconds = Math.min(0.05, Math.max(0, (timestamp - lastFrameTime) / 1000));   // capped so a slow frame can't explode
+  lastFrameTime = timestamp;
+  if (running && ready) {
+    const steps = Math.round(realSeconds * simSpeed / TIME_STEP);
+    for (let i = 0; i < steps; i++) {
+      simulationStep();
+      if (simTime >= nextSampleTime) { nextSampleTime = simTime + 0.02; recordPlotSample(); }
+    }
+    // Air rate averaged over 0.3 s.
+    rateWindowTime += realSeconds * simSpeed;
+    if (rateWindowTime >= 0.3) { airRateLpm = (airDrawnTotal - rateWindowStartAir) / rateWindowTime * 60; rateWindowStartAir = airDrawnTotal; rateWindowTime = 0; }
+    animateParticles(realSeconds * simSpeed);
+    checkAlarms();
+  }
+  if (ready) { drawScene(); drawPlots(); }
+  requestAnimationFrame(frame);
+}
+/* Store one point for the plots (every 20 ms of simulated time, 10 s kept). */
+function recordPlotSample() {
+  const airLpm = (airDrawnTotal - lastSampleAir) / 0.02 * 60;
+  lastSampleAir = airDrawnTotal;
+  plotHistory.push({
+    time: simTime,
+    position: settings.stations.map(s => hasCylinder(s) ? stateOf(s).pistonPos / cylinderGeometry(s).stroke : null),
+    velocity: settings.stations.map(s => hasCylinder(s) ? stateOf(s).pistonVel : null),
+    airLpm: Math.max(0, airLpm)});
+  if (plotHistory.length > 620) plotHistory.splice(0, plotHistory.length - 620);
+}
+
+/* ---------- 10. Pan, zoom and clicking on the drawing ---------- */
+
+function updatePixelRatio() { pixelRatio = Math.min(2, window.devicePixelRatio || 1); }
+/* Zoom and centre so the whole machine fits. */
+function fitToView() {
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  if (!width || !height) return;
+  const right = stationColumnX(settings.stations.length) + 50, top = 36, bottom = 680, left = 10;
+  view.scale = clamp(Math.min(width / (right - left), height / (bottom - top)), 0.25, 2);
+  view.x = left - (width / view.scale - (right - left)) / 2;
+  view.y = top - (height / view.scale - (bottom - top)) / 2;
+}
+function zoomAround(screenX, screenY, factor) {
+  const worldX = screenX / view.scale + view.x, worldY = screenY / view.scale + view.y;
+  view.scale = clamp(view.scale * factor, 0.2, 3);
+  view.x = worldX - screenX / view.scale; view.y = worldY - screenY / view.scale;
+}
+const toWorld = event => {
+  const box = canvas.getBoundingClientRect();
+  return {x: (event.clientX - box.left) / view.scale + view.x, y: (event.clientY - box.top) / view.scale + view.y};
+};
+const activePointers = new Map();
+let drag = null;   // what the current press is doing: 'pan', 'pinch' or 'coil'
+canvas.addEventListener('pointerdown', event => {
+  canvas.setPointerCapture(event.pointerId);
+  activePointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
+  if (activePointers.size === 2) {
+    const [a, b] = [...activePointers.values()];
+    drag = {kind: 'pinch', distance: Math.hypot(a.x - b.x, a.y - b.y)};
+    return;
+  }
+  const world = toWorld(event);
+  // Shutoff lever?
+  if (shutoffDrawing.hit && Math.hypot(world.x - shutoffDrawing.hit.x, world.y - shutoffDrawing.hit.y) < 16) { setShutoff(!settings.shutoffOpen); drag = null; return; }
+  // A solenoid coil?
+  for (let i = 0; i < settings.stations.length; i++) {
+    const station = settings.stations[i];
+    for (const hit of stateOf(station).coilHits || [])
+      if (Math.hypot(world.x - hit.x, world.y - hit.y) < 13) {
+        pressCoil(station, hit.coil, true); drag = {kind: 'coil', station, coil: hit.coil}; selectStation(i, false); return;
+      }
+  }
+  // Otherwise pan (and select the station column if it turns out to be a click).
+  const column = Math.floor((world.x - BANK_LEFT_X) / COLUMN_WIDTH);
+  drag = {kind: 'pan', startX: event.clientX, startY: event.clientY, viewX: view.x, viewY: view.y, moved: false,
+    column: (world.y > 40 && world.y < 620 && column >= 0 && column < settings.stations.length) ? column : -1};
+});
+canvas.addEventListener('pointermove', event => {
+  if (!activePointers.has(event.pointerId)) return;
+  activePointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
+  if (!drag) return;
+  if (drag.kind === 'pinch' && activePointers.size === 2) {
+    const [a, b] = [...activePointers.values()], distance = Math.hypot(a.x - b.x, a.y - b.y), box = canvas.getBoundingClientRect();
+    zoomAround((a.x + b.x) / 2 - box.left, (a.y + b.y) / 2 - box.top, distance / drag.distance);
+    drag.distance = distance;
+    return;
+  }
+  if (drag.kind === 'pan') {
+    const dx = event.clientX - drag.startX, dy = event.clientY - drag.startY;
+    if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+    view.x = drag.viewX - dx / view.scale; view.y = drag.viewY - dy / view.scale;
+  }
+});
+function pointerReleased(event) {
+  activePointers.delete(event.pointerId);
+  if (!drag) return;
+  if (drag.kind === 'coil') pressCoil(drag.station, drag.coil, false);
+  if (drag.kind === 'pan' && !drag.moved && drag.column >= 0) selectStation(drag.column, true);
+  if (drag.kind !== 'pinch' || activePointers.size < 2) drag = null;
+}
+canvas.addEventListener('pointerup', pointerReleased);
+canvas.addEventListener('pointercancel', pointerReleased);
+canvas.addEventListener('wheel', event => {
+  event.preventDefault();
+  const box = canvas.getBoundingClientRect();
+  zoomAround(event.clientX - box.left, event.clientY - box.top, Math.exp(-event.deltaY * 0.0015));
+}, {passive: false});
+byId('zin').onclick = () => zoomAround(canvas.clientWidth / 2, canvas.clientHeight / 2, 1.25);
+byId('zout').onclick = () => zoomAround(canvas.clientWidth / 2, canvas.clientHeight / 2, 0.8);
+byId('zfit').onclick = fitToView;
+
+/* Solenoid buttons: 5/3 and 5/2 double-solenoid coils act while held (momentary);
+   single-solenoid coils toggle on and off (latching). */
+const coilIsMomentary = station => station.valveType[1] === '3' || station.valveType === '52b';
+function pressCoil(station, coil, isDown) {
+  const key = station.id + coil;
+  if (coilIsMomentary(station)) heldCoils[key] = isDown;
+  else if (isDown) latchedCoils[key] = !latchedCoils[key];
+  saveSettings();
+}
+
+/* ---------- 11. Side panel ---------- */
+
+function selectStation(index, scrollIntoView) {
+  selectedStation = selectedStation === index && !scrollIntoView ? selectedStation : index;
+  document.querySelectorAll('.stc').forEach((card, j) => card.classList.toggle('sel', j === selectedStation));
+  if (scrollIntoView) { const card = document.querySelectorAll('.stc')[index]; if (card) card.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }
+}
+const optionHtml = (value, text, current) => `<option value="${value}"${String(value) === String(current) ? ' selected' : ''}>${text}</option>`;
+const sliderHtml = (field, text, value) =>
+  `<div class="r"><span><label>${text}</label><b data-v="${field}">${value}%</b></span><input type="range" min="0" max="100" step="1" value="${value}" data-k="${field}"></div>`;
+function coilButtonsHtml(station) {
+  const button = (coil, text) => `<button class="sol" data-sol="${coil}" aria-pressed="false">${text}</button>`;
+  if (station.valveType === '52b') return button('14', 'Y14 pulse, extend') + button('12', 'Y12 pulse, retract');
+  if (station.valveType[1] === '3') return button('14', 'Hold Y14, extend') + button('12', 'Hold Y12, retract');
+  return button('14', station.valveType === '32no' ? 'Y14 on/off (vents)' : 'Y14 on/off');
+}
+/* HTML for one station card. Inputs carry data-k = the station setting they change. */
+function stationCardHtml(station, index) {
+  const drivesChoices = isFivePort(station) ? DRIVES_FOR_5_PORT : DRIVES_FOR_3_PORT;
+  const loadLabel = {lever: 'Load at lever tip (kg)', butterfly: 'Valve torque (N·m)', lift: 'Load on rod (kg)', nozzle: 'Number of nozzles'}[station.drives];
+  let html = `<section class="card stc${selectedStation === index ? ' sel' : ''}" data-i="${index}"><div class="hd"><h3>${index + 1} · ${VALVE_SHORT_NAME[station.valveType]} → ${DRIVES_NAME[station.drives]}</h3><button class="x" data-del aria-label="Remove station ${index + 1}">✕</button></div>
+ <div class="btns">${coilButtonsHtml(station)}</div><div class="ro" data-ro></div>
+ <details><summary>Settings</summary>
+ <div class="f"><label>Valve</label><select data-k="valveType">${Object.keys(VALVE_FULL_NAME).map(v => optionHtml(v, VALVE_FULL_NAME[v], station.valveType)).join('')}</select></div>
+ <div class="f"><label>Drives</label><select data-k="drives">${drivesChoices.map(v => optionHtml(v, DRIVES_NAME[v], station.drives)).join('')}</select></div>`;
+  if (hasCylinder(station)) {
+    html += `<div class="f"><label>Bore</label><select data-k="boreMm">${STANDARD_BORES_MM.map(b => optionHtml(b, 'Ø' + b + ' mm', station.boreMm)).join('')}</select></div>
+ <div class="f"><label>Rod</label><select data-k="rodMm">${optionHtml(0, 'Standard (Ø' + STANDARD_ROD_FOR_BORE_MM[station.boreMm] + ')', station.rodMm)}${ROD_SIZES_MM.filter(r => r < station.boreMm).map(r => optionHtml(r, 'Ø' + r + ' mm', station.rodMm)).join('')}</select></div>
+ <div class="f"><label>Stroke (mm)</label><input type="number" data-k="strokeMm" min="10" max="500" step="5" value="${station.strokeMm}"></div>`;
+  }
+  if (loadLabel) {
+    const isNozzle = station.drives === 'nozzle';
+    html += `<div class="f"><label>${loadLabel}</label><input type="number" data-k="load" min="${isNozzle ? 1 : 0}" max="${isNozzle ? 4 : 60}" step="${isNozzle ? 1 : 0.5}" value="${station.load}"></div>`;
+  }
+  if (station.drives === 'nozzle') { /* nozzles have no speed or cushion settings */ }
+  else if (isFivePort(station)) {
+    html += sliderHtml('extendSpeedPct', 'Extend speed, meter-out on port 2 line', station.extendSpeedPct)
+      + sliderHtml('retractSpeedPct', 'Retract speed, meter-out on port 4 line', station.retractSpeedPct)
+      + `<div class="f"><label>Cushion length (mm)</label><input type="number" data-k="cushionLengthMm" min="0" max="40" step="1" value="${station.cushionLengthMm}"></div>`
+      + sliderHtml('rearCushionPct', 'Rear cushion needle (open)', station.rearCushionPct)
+      + sliderHtml('frontCushionPct', 'Front cushion needle (open)', station.frontCushionPct)
+      + `<label class="ck"><input type="checkbox" data-k="pilotCheckValves"${station.pilotCheckValves ? ' checked' : ''}> Pilot-operated check valves in both lines</label>`;
+  } else html += sliderHtml('extendSpeedPct', 'Extend speed, meter-in on port 2 line', station.extendSpeedPct);
+  html += `</details></section>`;
+  return html;
+}
+function renderStationCards() { byId('stations').innerHTML = settings.stations.map(stationCardHtml).join(''); updateReadouts(); }
+
+/* Refresh all the numbers in the panel (runs a few times a second). */
+function updateReadouts() {
+  const regulator = settings.regulatorBar;
+  byId('regv').textContent = regulator.toFixed(1) + ' bar';
+  byId('aRate').textContent = Math.max(0, airRateLpm).toFixed(0);
+  byId('aScfm').textContent = (Math.max(0, airRateLpm) / LITRES_PER_CUBIC_FOOT).toFixed(2);
+  byId('aTot').textContent = airUsedShown.toFixed(1);
+  byId('pReg').textContent = gaugeBar(NODE.REGULATOR_OUT).toFixed(2) + ' bar';
+  byId('pMan').textContent = gaugeBar(NODE.MANIFOLD).toFixed(2) + ' bar';
+  const shutoffButton = byId('shut');
+  shutoffButton.textContent = settings.shutoffOpen ? 'Shutoff open' : 'Shutoff closed, bank vented';
+  shutoffButton.classList.toggle('off', !settings.shutoffOpen);
+  shutoffButton.setAttribute('aria-pressed', settings.shutoffOpen);
+  document.querySelectorAll('.stc').forEach(card => {
+    const station = settings.stations[+card.dataset.i];
+    if (!station) return;
+    const st = stateOf(station);
+    card.querySelectorAll('[data-sol]').forEach(button => {
+      const on = coilIsOn(station, button.dataset.sol);
+      button.classList.toggle('on', on); button.setAttribute('aria-pressed', on);
+    });
+    const readout = card.querySelector('[data-ro]');
+    let html = '';
+    if (station.drives === 'nozzle') {
+      const lpm = st.nozzleFlow * 60;
+      html = `<span>Flow now <b>${lpm.toFixed(0)} L/min</b></span><span>SCFM <b>${(lpm / LITRES_PER_CUBIC_FOOT).toFixed(2)}</b></span><span>Port 2 <b>${gaugeBar(st.nodePort2).toFixed(2)} bar</b></span>`;
+    } else {
+      const g = cylinderGeometry(station);
+      const extendForce = regulator * PASCAL_PER_BAR * g.capArea;        // theoretical, at the regulator setting
+      const retractForce = regulator * PASCAL_PER_BAR * g.annulusArea;
+      // Free air used per full cycle (both chambers filled once for a double-acting cylinder).
+      const freeAirPerCycle = (isFivePort(station) ? (g.capArea + g.annulusArea) : g.capArea) * g.stroke * 1000 * (regulator + 1.013) / 1.013;
+      const springAtEnd = g.springPreload + g.springRate * g.stroke;
+      const netExtend = isFivePort(station) ? extendForce : extendForce - springAtEnd;   // single-acting loses the spring force
+      html = `<span>Position <b>${(st.pistonPos * 1000).toFixed(0)} mm</b></span><span>Velocity <b>${st.pistonVel.toFixed(3)} m/s</b></span>
+   <span>Extend force <b>${netExtend.toFixed(0)} N / ${(netExtend * NEWTON_TO_LBF).toFixed(0)} lbf</b></span>`
+        + (isFivePort(station)
+          ? `<span>Retract force <b>${retractForce.toFixed(0)} N / ${(retractForce * NEWTON_TO_LBF).toFixed(0)} lbf</b></span>`
+          : `<span>Spring <b>${g.springPreload.toFixed(0)}–${springAtEnd.toFixed(0)} N</b></span>`)
+        + `<span>Force now <b>${st.pressureForce.toFixed(0)} N</b></span>`
+        + (station.drives === 'lever' || station.drives === 'butterfly'
+          ? `<span>Torque at pivot <b>${(st.pressureForce * st.strokePerRadian).toFixed(1)} N·m</b></span>`
+          : `<span>Chamber A <b>${gaugeBar(st.nodeCapEnd).toFixed(2)} bar</b></span>`)
+        + `<span>Extend time <b>${st.extendTime != null ? st.extendTime.toFixed(2) + ' s' : '–'}</b></span><span>Retract time <b>${st.retractTime != null ? st.retractTime.toFixed(2) + ' s' : '–'}</b></span>
+   <span>Peak speed out/in <b>${st.peakExtendSpeed.toFixed(2)} / ${st.peakRetractSpeed.toFixed(2)}</b></span><span>End impact out/in <b>${st.extendImpact != null ? st.extendImpact.toFixed(2) : '–'} / ${st.retractImpact != null ? st.retractImpact.toFixed(2) : '–'}</b></span>
+   <span>Air per cycle <b>${freeAirPerCycle.toFixed(2)} L free</b></span>`
+        + (station.drives === 'lever' ? `<span>Load torque <b>${(-st.mechanismTorque).toFixed(1)} N·m</b></span>` : '');
+    }
+    readout.innerHTML = html;
+  });
+}
+
+// Sliders update live; other inputs rebuild the station when changed.
+byId('stations').addEventListener('input', event => {
+  const input = event.target, field = input.dataset.k;
+  if (!field) return;
+  const station = settings.stations[+input.closest('.stc').dataset.i];
+  if (input.type === 'range') { station[field] = +input.value; input.closest('.r').querySelector('b').textContent = input.value + '%'; saveSettings(); }
+});
+byId('stations').addEventListener('change', event => {
+  const input = event.target, field = input.dataset.k;
+  if (!field || input.type === 'range') return;
+  const index = +input.closest('.stc').dataset.i, station = settings.stations[index];
+  let value = input.type === 'checkbox' ? input.checked : input.value;
+  if (field === 'valveType') {
+    const wasFivePort = isFivePort(station);
+    station.valveType = value;
+    // Switching between 5-port and 3-port changes what it can drive.
+    if (isFivePort(station) !== wasFivePort) { station.drives = isFivePort(station) ? 'plain' : 'sa'; delete stationState[station.id]; }
+    stateOf(station).spoolPosition = 1;
+  } else if (field === 'drives') {
+    station.drives = value;
+    const st = stateOf(station); st.particles = []; st.productDots = [];
+    if (value === 'nozzle') station.load = 2; if (value === 'lever') station.load = 3;
+    if (value === 'lift') station.load = 8; if (value === 'butterfly') station.load = 4;
+  } else if (field === 'pilotCheckValves') station.pilotCheckValves = value;
+  else {
+    value = +value;
+    if (!isFinite(value)) return;
+    value = clamp(value, +input.min || 0, +input.max || 1e4);
+    station[field] = value;
+    if (field === 'boreMm') station.rodMm = 0;   // new bore: go back to its standard rod
+  }
+  buildAirNetwork(); saveSettings(); renderStationCards(); selectStation(index, false);
+  const details = document.querySelectorAll('.stc')[index]?.querySelector('details');
+  if (details) details.open = true;
+});
+byId('stations').addEventListener('click', event => {
+  const card = event.target.closest('.stc');
+  if (!card) return;
+  const index = +card.dataset.i;
+  if (event.target.closest('[data-del]')) { settings.stations.splice(index, 1); selectedStation = null; buildAirNetwork(); saveSettings(); renderStationCards(); return; }
+  if (!event.target.closest('[data-sol]')) selectStation(index, false);
+});
+// Solenoid buttons in the cards: press and release like a real push button.
+byId('stations').addEventListener('pointerdown', event => {
+  const button = event.target.closest('[data-sol]');
+  if (!button) return;
+  event.preventDefault();
+  button.setPointerCapture?.(event.pointerId);
+  const index = +button.closest('.stc').dataset.i;
+  pressCoil(settings.stations[index], button.dataset.sol, true);
+  selectStation(index, false);
+  const release = () => {
+    pressCoil(settings.stations[index], button.dataset.sol, false);
+    button.removeEventListener('pointerup', release); button.removeEventListener('pointercancel', release);
+  };
+  button.addEventListener('pointerup', release); button.addEventListener('pointercancel', release);
+});
+byId('add').onclick = () => {
+  if (settings.stations.length >= 10) return;
+  settings.stations.push(newStation('52m', 'plain', {}));
+  buildAirNetwork(); saveSettings(); renderStationCards(); fitToView();
+};
+byId('defaults').onclick = () => {
+  settings = defaultSettings(); activeAlarms.clear(); alarmListVersion++; fillAlarmLimitInputs();
+  stationState = {}; heldCoils = {}; latchedCoils = {}; selectedStation = null;
+  buildAirNetwork(); saveSettings(); renderStationCards(); fitToView();
+};
+byId('reg').oninput = event => { settings.regulatorBar = +event.target.value; saveSettings(); };
+byId('line').onchange = event => { settings.supplyLineBar = +event.target.value; buildAirNetwork(); saveSettings(); };
+function setShutoff(open) { settings.shutoffOpen = open; saveSettings(); updateReadouts(); }
+byId('shut').onclick = () => setShutoff(!settings.shutoffOpen);
+byId('resair').onclick = () => { airUsedShown = 0; };
+byId('run').onclick = () => {
+  running = !running;
+  const button = byId('run');
+  button.textContent = running ? 'Pause' : 'Run'; button.classList.toggle('on', running); button.setAttribute('aria-pressed', running);
+};
+byId('spd').onchange = event => simSpeed = +event.target.value;
+/* Reset: vent everything, return all cylinders home, clear timers, plots and alarms. */
+byId('reset').onclick = () => {
+  airMass = null;   // forces buildAirNetwork to start every node at atmosphere
+  for (const id in stationState) {
+    const st = stationState[id];
+    st.pistonPos = 0; st.pistonVel = 0; st.spoolPosition = 1; st.motionPhase = 'atHome';
+    st.extendTime = st.retractTime = st.extendImpact = st.retractImpact = null;
+    st.peakExtendSpeed = st.peakRetractSpeed = 0;
+    st.lastCommand = null; st.holdPosition = null; st.impactEvent = null;
+  }
+  activeAlarms.clear(); for (const key in debounceStart) delete debounceStart[key]; alarmListVersion++;
+  heldCoils = {}; latchedCoils = {}; plotHistory = []; simTime = 0; nextSampleTime = 0;
+  airDrawnTotal = rateWindowStartAir = lastSampleAir = 0; airUsedShown = 0;
+  buildAirNetwork();
+};
+setInterval(() => { if (ready) updateReadouts(); }, 150);
+// Add newly drawn air to the "L used total" readout (so "Zero" can reset just the readout).
+let airCountedSoFar = 0;
+setInterval(() => { airUsedShown += airDrawnTotal - airCountedSoFar; airCountedSoFar = airDrawnTotal; }, 250);
+
+/* ---------- 12. Machine alarms ----------
+   Each alarm has a key, a code (A001.. for the air system, A101.. for station 1,
+   A201.. for station 2 and so on), a severity (H high, M medium, L low) and a state:
+     active + not acknowledged  -> flashing banner, Ack button
+     active + acknowledged      -> stays listed until the condition clears
+     cleared + not acknowledged -> stays listed until someone acknowledges it
+   Motion alarms use the simulated piston position as end-of-stroke sensing. */
+const activeAlarms = new Map();      // key -> alarm
+const debounceStart = {};            // key -> sim time the condition first became true
+const stationsInAlarm = new Set();   // station ids with an active alarm (for the red outline)
+let alarmLog = [], alarmListVersion = 1, alarmListDrawnVersion = 0, showingAlarmLog = false, alarmCounter = 0;
+const MOTION_WORDS = {   // [extend words, retract words] for timeout messages
+  lever: ['did not reach work position', 'did not return home'], butterfly: ['did not open', 'did not close'],
+  lift: ['did not reach the top', 'did not reach the bottom'], clamp: ['did not close', 'did not open'],
+  gate: ['did not rise', 'did not lower'], plain: ['did not extend', 'did not retract']};
+const MECHANISM_NOUN = {lever: 'lever', butterfly: 'product valve', lift: 'lift', clamp: 'clamp', gate: 'stop gate'};
+const SEVERITY_ORDER = {H: 0, M: 1, L: 2}, SEVERITY_NAME = {H: 'High', M: 'Medium', L: 'Low'};
+
+const alarmLimits = () => settings.alarmLimits || (settings.alarmLimits = defaultAlarmLimits());
+const clockTime = () => new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+/* True once `condition` has stayed true for `delaySec` of simulated time. */
+function debounced(key, condition, delaySec) {
+  if (!condition) { delete debounceStart[key]; return false; }
+  if (debounceStart[key] == null) debounceStart[key] = simTime;
+  return simTime - debounceStart[key] >= delaySec;
+}
+function logAlarmEvent(alarm, what) {
+  alarmLog.unshift({clock: clockTime(), code: alarm.code, severity: alarm.severity, message: alarm.message, what});
+  if (alarmLog.length > 200) alarmLog.length = 200;
+  alarmListVersion++;
+}
+/* Raise or clear one alarm according to its condition. */
+function setAlarm(key, isActive, code, severity, message) {
+  let alarm = activeAlarms.get(key);
+  if (isActive) {
+    if (!alarm) {
+      alarm = {key, code, severity, message, active: true, acknowledged: false, clock: clockTime(), order: ++alarmCounter};
+      activeAlarms.set(key, alarm); logAlarmEvent(alarm, 'came in');
+    } else if (!alarm.active) {
+      alarm.active = true; alarm.acknowledged = false; alarm.message = message; alarm.clock = clockTime(); alarm.order = ++alarmCounter;
+      logAlarmEvent(alarm, 'came in again');
+    }
+  } else if (alarm && alarm.active) {
+    alarm.active = false; logAlarmEvent(alarm, 'cleared');
+    if (alarm.acknowledged) activeAlarms.delete(key);
+  }
+}
+function acknowledgeAlarm(key) {
+  const alarm = activeAlarms.get(key);
+  if (!alarm || alarm.acknowledged) return;
+  alarm.acknowledged = true; logAlarmEvent(alarm, 'acknowledged');
+  if (!alarm.active) activeAlarms.delete(key);
+}
+/* Check every alarm condition (once per frame). */
+function checkAlarms() {
+  const limits = alarmLimits(), bankPressure = gaugeBar(NODE.MANIFOLD);
+  setAlarm('lowp', debounced('lowp', settings.shutoffOpen && bankPressure < limits.lowPressureBar, 1), 'A001', 'H', `Low air pressure at bank inlet, below ${limits.lowPressureBar} bar`);
+  setAlarm('shut', !settings.shutoffOpen, 'A002', 'M', 'Main air shutoff closed, valve bank vented');
+  setAlarm('hiq', debounced('hiq', airRateLpm > limits.highAirUseLpm, 2), 'A003', 'L', `High air consumption, over ${limits.highAirUseLpm} L/min`);
+  setAlarm('regh', settings.regulatorBar > settings.supplyLineBar, 'A004', 'L', 'Regulator set above shop air pressure');
+  const liveStationIds = new Set();
+  stationsInAlarm.clear();
+  settings.stations.forEach((station, i) => {
+    const st = stateOf(station), name = 'Station ' + (i + 1), codeBase = 100 * (i + 1), key = station.id + ':';
+    liveStationIds.add(station.id);
+    // Which ports are connected in the box the valve is commanded to.
+    const box = valveBoxes(station.valveType)[st.spoolTarget] || [];
+    const connects = (a, b) => box.some(pair => (pair[0] === a && pair[1] === b) || (pair[0] === b && pair[1] === a));
+    if (station.drives === 'nozzle') {
+      const blowing = connects('1', '2');
+      setAlarm(key + 'noz', debounced(key + 'noz', blowing && gaugeBar(st.nodePort2) < 1.5, 0.6), 'A' + (codeBase + 6), 'M', name + ': blow-off pressure low');
+      return;
+    }
+    // Commanded direction: +1 extend, -1 retract, 0 none (5/3 centred).
+    const command = isFivePort(station)
+      ? (connects('1', '4') && !connects('1', '2') ? 1 : connects('1', '2') && !connects('1', '4') ? -1 : 0)
+      : (connects('1', '2') ? 1 : -1);
+    if (command !== st.lastCommand) { st.lastCommand = command; st.commandTime = simTime; }
+    const g = cylinderGeometry(station), words = MOTION_WORDS[station.drives] || MOTION_WORDS.plain, noun = MECHANISM_NOUN[station.drives] || 'cylinder';
+    const timedOut = simTime - st.commandTime > limits.motionTimeoutSec;
+    setAlarm(key + 'te', command === 1 && st.pistonPos < g.stroke - 0.001 && timedOut, 'A' + (codeBase + 1), 'H', `${name}: ${noun} ${words[0]} within ${limits.motionTimeoutSec} s`);
+    setAlarm(key + 'tr', command === -1 && st.pistonPos > 0.001 && timedOut, 'A' + (codeBase + 2), 'H', `${name}: ${noun} ${words[1]} within ${limits.motionTimeoutSec} s`);
+    // Hard end impact: a one-shot alarm that stays until acknowledged.
+    if (st.impactEvent) {
+      const impact = st.impactEvent; st.impactEvent = null;
+      if (impact.speed > limits.hardImpactMps) {
+        setAlarm(key + 'imp', true, 'A' + (codeBase + 3), 'M', `${name}: hard end impact ${impact.speed.toFixed(2)} m/s ${impact.direction > 0 ? 'extending' : 'retracting'}, check cushion`);
+        setAlarm(key + 'imp', false);
+      }
+    }
+    // Lift should hold its position while the valve is centred or the air is off.
+    if (station.drives === 'lift') {
+      const shouldHold = command === 0 || bankPressure < 1;
+      if (shouldHold) { if (st.holdPosition == null) st.holdPosition = st.pistonPos; } else st.holdPosition = null;
+      setAlarm(key + 'dr', shouldHold && st.holdPosition != null && st.holdPosition - st.pistonPos > 0.003, 'A' + (codeBase + 4), 'H', `${name}: load drifting down while it should hold`);
+    }
+    if (station.drives === 'clamp') {
+      const touching = st.pistonPos >= g.stroke - 0.0004;
+      setAlarm(key + 'cf', debounced(key + 'cf', command === 1 && touching && st.pressureForce + 0.4 * GRAVITY < 100, 0.3), 'A' + (codeBase + 5), 'M', `${name}: clamp force below 100 N`);
+    }
+  });
+  // Drop alarms of removed stations; note which stations are in alarm.
+  for (const [key, alarm] of activeAlarms) {
+    const match = key.match(/^(s\d+):/);
+    if (!match) continue;
+    if (!liveStationIds.has(match[1])) { activeAlarms.delete(key); alarmListVersion++; }
+    else if (alarm.active) stationsInAlarm.add(match[1]);
+  }
+}
+/* Not acknowledged first, then by severity, then newest first. */
+function sortedAlarms() {
+  return [...activeAlarms.values()].sort((a, b) => (a.acknowledged - b.acknowledged) || (SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]) || (b.order - a.order));
+}
+/* Redraw the alarm list and the banner over the drawing. */
+function renderAlarms() {
+  const alarms = sortedAlarms(), unacknowledged = alarms.filter(a => !a.acknowledged).length, active = alarms.filter(a => a.active).length;
+  byId('alsum').textContent = active ? `${active} active, ${unacknowledged} to acknowledge` : unacknowledged ? `${unacknowledged} to acknowledge` : 'No alarms';
+  byId('ackall').disabled = !unacknowledged;
+  byId('alhist').textContent = showingAlarmLog ? 'Show active' : 'Show log';
+  byId('alhist').setAttribute('aria-pressed', showingAlarmLog);
+  let html = '';
+  if (showingAlarmLog) {
+    html = alarmLog.length
+      ? alarmLog.slice(0, 80).map(e => `<div class="al off"><i class="${e.severity}"></i><div><div class="msg">${e.code} ${e.message}</div><div class="tm">${e.clock} · ${e.what}</div></div></div>`).join('')
+      : '<p class="note">Nothing logged yet.</p>';
+  } else {
+    html = alarms.length
+      ? alarms.map(a => `<div class="al${a.acknowledged ? '' : ' un'}${a.active ? '' : ' off'}"><i class="${a.severity}"></i><div><div class="msg">${a.code} ${a.message}</div><div class="tm">${a.clock} · ${SEVERITY_NAME[a.severity]} · ${a.active ? (a.acknowledged ? 'active, acknowledged' : 'active') : 'cleared, not acknowledged'}</div></div>${a.acknowledged ? '' : `<button data-ack="${a.key}" aria-label="Acknowledge ${a.code}">Ack</button>`}</div>`).join('')
+      : '<p class="note">All clear. Timeouts, low pressure, hard impacts, load drift, clamp force, blow-off pressure and air use are watched.</p>';
+  }
+  byId('allist').innerHTML = html;
+  const banner = byId('alban');
+  if (!alarms.length) banner.hidden = true;
+  else {
+    const top = alarms[0];
+    banner.hidden = false;
+    banner.className = top.severity + (unacknowledged ? ' flash' : '');
+    banner.textContent = `⚠ ${alarms.length} alarm${alarms.length > 1 ? 's' : ''} · ${top.code} ${top.message}`;
+  }
+}
+byId('allist').addEventListener('click', event => { const button = event.target.closest('[data-ack]'); if (button) acknowledgeAlarm(button.dataset.ack); });
+byId('ackall').onclick = () => { for (const key of [...activeAlarms.keys()]) acknowledgeAlarm(key); };
+byId('alhist').onclick = () => { showingAlarmLog = !showingAlarmLog; alarmListVersion++; };
+byId('alban').onclick = () => byId('alcard').scrollIntoView({block: 'start', behavior: 'smooth'});
+// Alarm limit inputs: data-a = the limit they set.
+document.querySelectorAll('[data-a]').forEach(input => input.addEventListener('change', () => {
+  const value = +input.value;
+  if (!isFinite(value)) return;
+  alarmLimits()[input.dataset.a] = clamp(value, +input.min, +input.max);
+  input.value = alarmLimits()[input.dataset.a];
+  saveSettings();
+}));
+function fillAlarmLimitInputs() { const limits = alarmLimits(); for (const key in limits) { const input = byId('a_' + key); if (input) input.value = limits[key]; } }
+// Only redraw the alarm list when something changed (keeps the Ack buttons clickable).
+setInterval(() => { if (ready && alarmListVersion !== alarmListDrawnVersion) { alarmListDrawnVersion = alarmListVersion; renderAlarms(); } }, 150);
+
+/* ---------- 13. Saving and starting up ---------- */
+
+const STORAGE_KEY = 'pneumaticBankSettings2', OLD_STORAGE_KEY = 'pneubank1';
+function saveSettings() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch (e) { /* storage blocked: carry on */ } }
+// Keep the machine and switched-on coils when the page reloads in place.
+window.claude?.hot?.snapshot?.(() => ({settings, latchedCoils}));
+function start(saved) {
+  let loaded = saved && (saved.settings || upgradeOldSettings(saved.cfg));
+  if (!loaded) {
+    try {
+      const text = localStorage.getItem(STORAGE_KEY);
+      if (text) loaded = JSON.parse(text);
+      else { const old = localStorage.getItem(OLD_STORAGE_KEY); if (old) loaded = upgradeOldSettings(JSON.parse(old)); }
+    } catch (e) { /* bad or blocked storage: use defaults */ }
+  }
+  if (loaded && Array.isArray(loaded.stations) && loaded.stations.length) {
+    settings = loaded;
+    if (!settings.alarmLimits) settings.alarmLimits = defaultAlarmLimits();
+    for (const s of settings.stations) { const n = parseInt(String(s.id).slice(1)); if (n >= nextStationNumber) nextStationNumber = n + 1; }
+  } else settings = defaultSettings();
+  if (saved && (saved.latchedCoils || saved.LT)) latchedCoils = saved.latchedCoils || saved.LT;
+  byId('reg').value = settings.regulatorBar; byId('line').value = String(settings.supplyLineBar);
+  fillAlarmLimitInputs(); readThemeColors(); updatePixelRatio(); buildAirNetwork();
+  ready = true;
+  renderStationCards(); showRoute();
+  requestAnimationFrame(() => { fitToView(); requestAnimationFrame(frame); });
+}
+new MutationObserver(readThemeColors).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', readThemeColors);
+new ResizeObserver(() => updatePixelRatio()).observe(byId('stage'));
+
+/* ---------- 14. Symbols guide (SVG built from small helpers) ---------- */
+
+const svg = (w, h, body) => `<svg class="svgs" viewBox="0 0 ${w} ${h}" role="img">${body}</svg>`;
+const svgLine = (x1, y1, x2, y2, cls = '') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${cls ? ` class="${cls}"` : ''}/>`;
+const svgText = (x, y, text, anchor = 'middle') => `<text x="${x}" y="${y}" text-anchor="${anchor}">${text}</text>`;
+function svgArrow(x1, y1, x2, y2) {
+  const angle = Math.atan2(y2 - y1, x2 - x1), head = 6;
+  return svgLine(x1, y1, x2, y2) + `<polygon class="fl" points="${x2},${y2} ${x2 - head * Math.cos(angle - 0.45)},${y2 - head * Math.sin(angle - 0.45)} ${x2 - head * Math.cos(angle + 0.45)},${y2 - head * Math.sin(angle + 0.45)}"/>`;
+}
+function svgSpring(x1, x2, y, height = 7) {
+  let path = `M${x1} ${y}`;
+  for (let i = 1; i <= 6; i++) path += ` L${x1 + (x2 - x1) * i / 6} ${i === 6 ? y : y + (i % 2 ? -height : height)}`;
+  return `<path d="${path}"/>`;
+}
+/* Same valve symbol as the canvas version, as SVG, in its rest position. */
+function svgValve(originX, originY, boxes, layout, actuators, showPortNumbers = true) {
+  const W = layout.boxWidth, H = 18;
+  const portX = port => port in layout.top ? layout.top[port] : layout.bottom[port], portSide = port => port in layout.top ? -1 : 1;
+  const allPorts = Object.keys(layout.top).concat(Object.keys(layout.bottom));
+  let out = '';
+  for (const port of allPorts) {
+    out += svgLine(originX + portX(port), originY + portSide(port) * H, originX + portX(port), originY + portSide(port) * (H + 12));
+    if (showPortNumbers) out += svgText(originX + portX(port) + (portSide(port) < 0 ? 6 : -6), originY + portSide(port) * (H + 10) + (portSide(port) < 0 ? 0 : 4), port, portSide(port) < 0 ? 'start' : 'end');
+  }
+  boxes.forEach((connections, k) => {
+    const boxLeft = originX - W / 2 + (k - 1) * W;
+    out += `<rect x="${boxLeft}" y="${originY - H}" width="${W}" height="${2 * H}"/>`;
+    const connected = new Set();
+    for (const [a, b] of connections) {
+      connected.add(a); connected.add(b);
+      let fromPort = a, toPort = b;
+      if (b === '1') { fromPort = b; toPort = a; } else if (a !== '1' && (a === '3' || a === '5')) { fromPort = b; toPort = a; }
+      out += svgArrow(boxLeft + W / 2 + portX(fromPort), originY + portSide(fromPort) * (H - 3), boxLeft + W / 2 + portX(toPort), originY + portSide(toPort) * (H - 3));
+    }
+    for (const port of allPorts) if (!connected.has(port)) {
+      const x = boxLeft + W / 2 + portX(port), side = portSide(port);
+      out += svgLine(x, originY + side * H, x, originY + side * (H - 7)) + svgLine(x - 4, originY + side * (H - 7), x + 4, originY + side * (H - 7));
+    }
+  });
+  const leftEdge = originX - W / 2 - W, rightEdge = originX - W / 2 + (boxes.length - 1) * W;
+  return out + svgActuator(actuators.left, leftEdge, originY, -1) + svgActuator(actuators.right, rightEdge, originY, 1);
+}
+/* Actuator types: solenoid, lever, button, pilot, or 'none' (spring only). */
+function svgActuator(actuator, edgeX, y, direction) {
+  if (!actuator) return '';
+  let out = '', x = edgeX;
+  if (actuator.spring) { const width = actuator.type === 'none' ? 22 : 11; out += svgSpring(x, x + direction * width, y); x += direction * width; }
+  if (actuator.type === 'solenoid') { const boxX = Math.min(x + direction * 2, x + direction * 14); out += `<rect x="${boxX}" y="${y - 9}" width="12" height="18"/>` + svgLine(boxX, y + 9, boxX + 12, y - 9); }
+  if (actuator.type === 'lever') out += svgLine(x, y, x + direction * 8, y) + svgLine(x + direction * 8, y, x + direction * 16, y - 12) + `<circle cx="${x + direction * 16}" cy="${y - 12}" r="2"/>` + svgLine(x + direction * 3, y - 6, x + direction * 3, y + 6);
+  if (actuator.type === 'button') out += svgLine(x, y, x + direction * 8, y) + svgLine(x + direction * 8, y - 7, x + direction * 8, y + 7) + `<path d="M${x + direction * 8} ${y - 7} A7 7 0 0 ${direction > 0 ? 1 : 0} ${x + direction * 8} ${y + 7}"/>`;
+  if (actuator.type === 'pilot') out += svgLine(x, y, x + direction * 24, y, 'dash') + `<polygon points="${x + direction * 2},${y} ${x + direction * 9},${y - 4} ${x + direction * 9},${y + 4}"/>`;
+  return out;
+}
+function svgCylinder(x, y, singleActing, withCushions) {
+  let out = `<rect x="${x}" y="${y - 14}" width="150" height="28"/><rect x="${x + 48}" y="${y - 13}" width="7" height="26" class="fl"/><rect x="${x + 55}" y="${y - 4}" width="125" height="8"/>`;
+  out += svgLine(x + 20, y + 14, x + 20, y + 28) + svgText(x + 20, y + 40, singleActing ? '' : 'A');
+  if (!singleActing) out += svgLine(x + 130, y + 14, x + 130, y + 28) + svgText(x + 130, y + 40, 'B');
+  if (singleActing) {
+    let path = `M${x + 56} ${y - 12}`;
+    for (let i = 1; i <= 8; i++) path += ` L${x + 56 + 90 * i / 8} ${i % 2 ? y + 12 : y - 12}`;
+    out += `<path d="${path}"/>` + svgLine(x + 140, y - 14, x + 140, y - 20);
+  }
+  if (withCushions) out += `<rect x="${x + 38}" y="${y - 5}" width="10" height="10" class="fl"/><rect x="${x + 55}" y="${y - 6}" width="12" height="12"/>` + svgArrow(x + 2, y + 20, x + 18, y - 20) + svgArrow(x + 132, y + 20, x + 148, y - 20);
+  return out;
+}
+function svgFlowControl(x, y) {
+  return svgLine(x, y - 34, x, y - 24) + svgLine(x, y + 24, x, y + 34) + svgLine(x - 12, y - 24, x + 12, y - 24) + svgLine(x - 12, y + 24, x + 12, y + 24) + svgLine(x - 12, y - 24, x - 12, y + 24)
+    + `<path d="M${x - 18} ${y - 10} Q${x - 13} ${y} ${x - 18} ${y + 10} M${x - 6} ${y - 10} Q${x - 11} ${y} ${x - 6} ${y + 10}"/>` + svgArrow(x - 24, y + 14, x, y - 14)
+    + svgLine(x + 12, y - 24, x + 12, y - 4) + svgLine(x + 12, y + 12, x + 5, y + 2) + svgLine(x + 12, y + 12, x + 19, y + 2) + `<circle cx="${x + 12}" cy="${y - 1}" r="5"/>` + svgLine(x + 12, y + 12, x + 12, y + 24)
+    + `<rect class="dash" x="${x - 28}" y="${y - 30}" width="56" height="60"/>`;
+}
+function buildGuide() {
+  const solenoidSpring = {left: {type: 'solenoid'}, right: {type: 'none', spring: true}};
+  const twoSolenoidsCentred = {left: {type: 'solenoid', spring: true}, right: {type: 'solenoid', spring: true}};
+  const readingExample = svg(300, 140, svgValve(150, 70, valveBoxes('52m'), LAYOUT_5_PORT, solenoidSpring)
+    + svgText(126, 22, 'actuated position') + svgText(174, 128, 'rest position') + svgText(60, 36, 'solenoid 14') + svgText(244, 36, 'spring'));
+  const cards = [   // [title, svg picture, explanation]
+    ['5/2 single solenoid, spring return', svg(260, 124, svgValve(130, 62, valveBoxes('52m'), LAYOUT_5_PORT, solenoidSpring)), 'Five ports, two positions. At rest the spring holds the right box: 1 feeds 2 and 4 vents to 5. Energising Y14 shifts to the left box: 1 feeds 4 and 2 vents to 3. Power loss sends it back to rest.'],
+    ['5/2 double solenoid', svg(260, 124, svgValve(130, 62, valveBoxes('52b'), LAYOUT_5_PORT, {left: {type: 'solenoid'}, right: {type: 'solenoid'}})), 'Same flow paths, but no spring. A pulse on Y14 or Y12 shifts it and it stays there (memory valve), even if power drops.'],
+    ['5/3 closed centre', svg(300, 124, svgValve(150, 62, valveBoxes('53c'), LAYOUT_5_PORT, twoSolenoidsCentred)), 'Five ports, three positions. Springs centre it when neither solenoid is on. In the centre every port is blocked, so air is trapped in both cylinder chambers and the piston stops and holds mid-stroke.'],
+    ['5/3 exhaust centre', svg(300, 124, svgValve(150, 62, valveBoxes('53e'), LAYOUT_5_PORT, twoSolenoidsCentred)), 'In the centre 2 and 4 both vent, so the cylinder floats. It is the usual partner for pilot-operated checks, because venting both lines lets the checks close fast.'],
+    ['3/2 normally closed', svg(260, 124, svgValve(130, 62, valveBoxes('32nc'), LAYOUT_3_PORT, solenoidSpring)), 'Three ports, two positions. At rest 1 is blocked and 2 vents to 3. Energised, 1 feeds 2. Used for single-acting cylinders and blow-off.'],
+    ['3/2 normally open', svg(260, 124, svgValve(130, 62, valveBoxes('32no'), LAYOUT_3_PORT, solenoidSpring)), 'At rest 1 feeds 2, so the output is live without power. Energised, 1 is blocked and 2 vents to 3. Used here to hold a stop gate up.'],
+    ['Manual 3/2 shutoff with exhaust', svg(260, 124, svgValve(130, 62, [[['1', '2']], [['2', '3']]], LAYOUT_3_PORT, {left: {type: 'lever'}, right: {type: 'none', spring: true}})), 'The lockable lockout valve after the air prep. Open, 1 feeds 2. Closed, supply is blocked and everything downstream vents through 3, so nothing can move.'],
+    ['Actuators', svg(300, 124, svgActuator({type: 'solenoid'}, 40, 24, -1) + svgText(70, 28, 'Solenoid', 'start') + svgActuator({type: 'none', spring: true}, 40, 58, -1) + svgText(70, 62, 'Spring', 'start') + svgActuator({type: 'lever'}, 40, 96, -1) + svgText(70, 100, 'Lever, detent', 'start') + svgActuator({type: 'button'}, 200, 24, -1) + svgText(230, 28, 'Push button', 'start') + svgActuator({type: 'pilot'}, 210, 58, -1) + svgText(230, 62, 'Air pilot', 'start') + svgActuator({type: 'solenoid', spring: true}, 210, 96, -1) + svgText(230, 100, 'Sol + centring spring', 'start')), 'Drawn at the box they push. The valve shifts toward the box next to the actuator that is working. Solenoids are numbered by the port they connect: Y14 gives 1 to 4, Y12 gives 1 to 2.'],
+    ['Double-acting cylinder, adjustable cushions', svg(260, 90, svgCylinder(30, 38, false, true)), 'Air on A extends, air on B retracts. The arrows through the end caps mean adjustable cushions: a spear closes the main exhaust near the end and air must leave through a small needle, which brakes the piston.'],
+    ['Single-acting cylinder, spring return', svg(260, 90, svgCylinder(30, 38, true, false)), 'Air on A extends against the spring, the spring retracts it when A vents. The open port on the spring side breathes to atmosphere. Usable force is pressure force minus spring force.'],
+    ['One-way flow control (meter-out)', svg(200, 110, svgFlowControl(100, 55)), 'An adjustable needle (throttle with the arrow) in parallel with a check valve. Air flows freely into the cylinder through the check, and must leave through the needle, so it sets speed by throttling the exhaust.'],
+    ['Pilot-operated check valve', svg(200, 110, svgLine(100, 10, 100, 32) + `<rect x="80" y="32" width="40" height="44"/>` + svgLine(100, 64, 92, 52) + svgLine(100, 64, 108, 52) + `<circle cx="100" cy="50" r="6"/>` + svgLine(100, 76, 100, 100) + svgLine(120, 54, 160, 54, 'dash') + svgText(164, 58, 'pilot', 'start') + svgText(106, 20, 'to cylinder', 'start')), 'A check that lets air into the cylinder freely but blocks it from coming back out, so the load is held. Pressure on the pilot line (from the other cylinder line) lifts the ball and lets air out.'],
+    ['Filter, regulator and gauge', svg(260, 110, `<polygon points="20,55 36,39 52,55 36,71"/>` + svgLine(36, 39, 36, 71, 'dash') + svgLine(36, 71, 36, 78) + `<polygon points="31,78 41,78 36,84"/>` + svgLine(52, 55, 80, 55) + `<rect x="80" y="38" width="34" height="34"/>` + svgArrow(92, 68, 92, 42) + svgSpring(97, 97, 38) + `<path d="M97 38 L91 32 L103 26 L91 20 L103 14 L97 8"/>` + svgArrow(86, 30, 108, 8) + svgLine(114, 55, 170, 55) + `<path class="dash" d="M126 55 L126 80 L97 80 L97 72"/>` + svgLine(150, 55, 150, 32) + `<circle cx="150" cy="20" r="12"/>` + svgLine(150, 20, 157, 13) + svgText(36, 100, 'filter') + svgText(97, 100, 'regulator') + svgText(150, 100, 'gauge') + `<rect class="dash" x="10" y="2" width="124" height="88"/>`), 'The diamond with the dashed line is the filter, with a manual drain under it. The square with the arrow and the adjustable spring is the relieving regulator, sensing its own outlet through the dashed pilot line. The circle is a pressure gauge.'],
+    ['Pressure source', svg(200, 90, `<circle cx="100" cy="50" r="18"/><polygon points="100,40 109,56 91,56"/>` + svgLine(100, 32, 100, 10)), 'A circle with a hollow triangle is a pneumatic pressure source. A filled triangle would mean hydraulic.'],
+    ['Exhaust and silencer', svg(200, 90, svgLine(60, 10, 60, 34) + `<polygon points="52,34 68,34 60,44"/>` + svgLine(140, 10, 140, 30) + `<rect x="132" y="30" width="16" height="22"/>` + svgLine(132, 38, 148, 38) + svgLine(132, 44, 148, 44) + svgText(60, 66, 'exhaust port') + svgText(140, 70, 'silencer')), 'A small triangle on a port means it vents straight to atmosphere. The box with lines is a silencer screwed into the exhaust, as on ports 3 and 5 of the bank.'],
+    ['Blow-off nozzle', svg(200, 90, svgLine(30, 30, 150, 30) + `<path d="M86 34 L114 34 L106 56 L94 56 Z"/>` + svgLine(96, 64, 90, 80) + svgLine(100, 64, 100, 82) + svgLine(104, 64, 110, 80)), 'A nozzle on the end of a line, fed from a 3/2 normally closed valve. Flow depends on nozzle size and pressure, and it uses air the whole time it is on, often more than the cylinders.']];
+  byId('gwrap').innerHTML = `<h2>Pneumatic symbols guide</h2><p class="lead">The symbols in the simulator follow ISO 1219. A valve is named by ports and positions: 5/2 means 5 ports, 2 positions, 5/3 means 5 ports, 3 positions, and 3/2 means 3 ports, 2 positions.</p>
+ <div class="read">${readingExample}<div><h3 style="margin-top:0">Reading a valve symbol</h3><ul><li>Each box is one position the valve can be in.</li><li>Arrows inside a box are the flow paths in that position.</li><li>A T mark is a blocked port.</li><li>Ports are drawn on the box the valve is in at rest. To see the other position, slide the next box over the ports.</li><li>Actuators sit at the ends: the valve shifts toward the box next to the actuator that is working.</li></ul>
+ <table class="ports"><tr><th>Port</th><th>Meaning</th></tr><tr><td>1</td><td>Supply (P)</td></tr><tr><td>2, 4</td><td>Working ports to the cylinder (B, A)</td></tr><tr><td>3, 5</td><td>Exhaust (R, S)</td></tr><tr><td>12, 14</td><td>Control signal that connects 1 to 2 or 1 to 4</td></tr></table></div></div>
+ <h3>Every symbol in the simulator</h3><div class="grid">${cards.map(card => `<div class="sym">${card[1]}<h4>${card[0]}</h4><p>${card[2]}</p></div>`).join('')}</div>
+ <p style="margin-top:28px"><a href="#sim">Back to the simulator</a></p>`;
+}
+/* #symbols shows the guide, anything else shows the simulator. */
+function showRoute() {
+  const onGuide = location.hash === '#symbols';
+  byId('guide').hidden = !onGuide; byId('sim').hidden = onGuide;
+  byId('simctl').style.visibility = onGuide ? 'hidden' : 'visible';
+  byId('tsym').classList.toggle('on', onGuide); byId('tsim').classList.toggle('on', !onGuide);
+  if (onGuide && !byId('gwrap').innerHTML) buildGuide();
+  if (!onGuide) requestAnimationFrame(() => fitToView());
+}
+addEventListener('hashchange', showRoute);
+
+// Hooks for automated testing in the browser console.
+window.pneu = {get settings() { return settings; }, stateOf, activeAlarms, pressCoil, setShutoff, get simTime() { return simTime; }};
+
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+
+</script>
+</body>
+</html>
